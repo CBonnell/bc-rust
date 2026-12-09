@@ -112,7 +112,8 @@ pub enum ErrorKind {
     /// Under DER, a field equal to its DEFAULT is encoded, without the tolerance.
     DefaultValueEncoded,
     /// Under DER, SET OF elements aren't in ascending order of their encodings, without the
-    /// tolerance; also raised when encoding through [`SetOfRef`](crate::SetOfRef).
+    /// tolerance; also raised when encoding a [`SetOf`](crate::SetOf) whose elements aren't in
+    /// that order.
     SetOfNotSorted,
     /// `tighten_rules` was given rules looser than the current ones.
     RulesLoosened,

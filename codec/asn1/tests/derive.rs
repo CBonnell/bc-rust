@@ -24,18 +24,19 @@ fn kind<T: std::fmt::Debug>(r: Result<T, Error>) -> (ErrorKind, u64) {
 
 // --- Name ---------------------------------------------------------------------------------
 
-#[derive(Asn1, Debug, PartialEq, Eq)]
+#[derive(Asn1, Clone, Debug, PartialEq, Eq)]
 struct AttributeTypeAndValue<'a> {
     oid: Oid<'a>,
     value: Any<'a>,
 }
 
-// `PartialEq` and `Eq` derive through the collections (review R4).
-#[derive(Asn1, Debug, PartialEq, Eq)]
+// `PartialEq` and `Eq` derive through the collections (review R4), and so does `Clone`, which
+// iterating a collection needs (review R1).
+#[derive(Asn1, Clone, Debug, PartialEq, Eq)]
 #[asn1(transparent)]
 struct RelativeDistinguishedName<'a>(SetOf<'a, AttributeTypeAndValue<'a>>);
 
-#[derive(Asn1, Debug, PartialEq, Eq)]
+#[derive(Asn1, Clone, Debug, PartialEq, Eq)]
 #[asn1(transparent)]
 struct Name<'a>(SequenceOf<'a, RelativeDistinguishedName<'a>>);
 
@@ -72,6 +73,77 @@ fn name_vectors() {
     let name = dec::<Name>(sorted, &Config::DER).unwrap();
     assert_eq!(rdn_sizes(&name).unwrap(), [1, 2]);
     assert_eq!(enc(&name).unwrap(), sorted);
+}
+
+// --- Built collections (review R1) -------------------------------------------------------
+
+fn atv(oid: Oid<'static>, value: &str) -> AttributeTypeAndValue<'static> {
+    AttributeTypeAndValue { oid, value: Any::from_der(h(value)).unwrap() }
+}
+
+#[test]
+fn names_build_from_slices() {
+    let c = [atv(oid!("2.5.4.6"), "13 02 55 53")];
+    let o = [atv(oid!("2.5.4.10"), "13 0C 45 78 61 6D 70 6C 65 20 49 6E 63 2E")];
+    let cn = [atv(oid!("2.5.4.3"), "13 06 55 73 65 72 20 31")];
+    let rdns = [
+        RelativeDistinguishedName(SetOf::from_slice(&c)),
+        RelativeDistinguishedName(SetOf::from_slice(&o)),
+        RelativeDistinguishedName(SetOf::from_slice(&cn)),
+    ];
+    let built = Name(SequenceOf::from_slice(&rdns));
+    let der = leak(hex(NAME_DER));
+    assert_eq!(enc(&built).unwrap(), der);
+    assert_eq!(rdn_sizes(&built).unwrap(), [1, 1, 1]);
+
+    // A built value and its decode compare equal, in both directions, and a different
+    // decode doesn't.
+    let decoded = dec::<Name>(der, &Config::DER).unwrap();
+    assert_eq!(built, decoded);
+    assert_eq!(decoded, built);
+    let sorted = dec::<Name>(leak(hex(NAME_SORTED)), &Config::DER).unwrap();
+    assert_ne!(built, sorted);
+    assert_ne!(sorted, built);
+    let two = Name(SequenceOf::from_slice(&rdns[..2]));
+    assert_ne!(two, decoded);
+    assert_ne!(decoded, two);
+
+    // The multi-valued RDN in the wrong order fails to encode, and encodes once sorted.
+    let mut multi = [o[0].clone(), cn[0].clone()];
+    {
+        let rdns = [
+            RelativeDistinguishedName(SetOf::from_slice(&c)),
+            RelativeDistinguishedName(SetOf::from_slice(&multi)),
+        ];
+        let e = enc(&Name(SequenceOf::from_slice(&rdns))).unwrap_err();
+        assert_eq!(e.kind(), &ErrorKind::SetOfNotSorted);
+    }
+    sort_der_set_of(&mut multi, &mut [0u8; 64]).unwrap();
+    let rdns = [
+        RelativeDistinguishedName(SetOf::from_slice(&c)),
+        RelativeDistinguishedName(SetOf::from_slice(&multi)),
+    ];
+    let built = Name(SequenceOf::from_slice(&rdns));
+    assert_eq!(enc(&built).unwrap(), hex(NAME_SORTED));
+    assert_eq!(built, sorted);
+    assert_eq!(rdn_sizes(&built).unwrap(), [1, 2]);
+    assert!(format!("{built:?}").contains("SequenceOf"));
+}
+
+#[test]
+fn built_collections_iterate_and_measure() {
+    let items = [3u8, 1, 2];
+    let seq = SequenceOf::from_slice(&items);
+    assert_eq!((seq.len(), seq.is_empty()), (3, false));
+    assert_eq!(seq.iter().map(Result::unwrap).collect::<Vec<_>>(), [3, 1, 2]);
+    assert!(seq.iter().deviations().is_empty());
+    assert!(SetOf::<u8>::from_slice(&[]).is_empty());
+    // Encoded and built forms of the same DER value are interchangeable.
+    let decoded: SequenceOf<u8> =
+        decode_from_slice(h("30 09 02 01 03 02 01 01 02 01 02"), &Config::DER).unwrap();
+    assert_eq!(decoded, seq);
+    assert_eq!(enc(&decoded).unwrap(), enc(&seq).unwrap());
+    assert_ne!(SequenceOf::from_slice(&items[..2]), decoded);
 }
 
 #[test]

@@ -4,7 +4,7 @@ use bouncycastle_asn1::*;
 use common::{h, hex, leak};
 use proptest::prelude::*;
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Atv<'a> {
     oid: Oid<'a>,
     value: Any<'a>,
@@ -145,11 +145,11 @@ fn sort_and_encode_set_of() {
     let mut scratch = [0u8; 8];
     sort_der_set_of(&mut items, &mut scratch).unwrap();
     assert_eq!(items, [a.clone(), c.clone(), b.clone()]);
-    assert_eq!(enc(&SetOfRef(&items)), hex("31 0A 02 01 05 02 01 7F 02 02 01 00"));
+    assert_eq!(enc(&SetOf::from_slice(&items)), hex("31 0A 02 01 05 02 01 7F 02 02 01 00"));
     let unsorted = [b, a, c];
     let mut buf = [0u8; 16];
     assert_eq!(
-        encode_to_slice(&SetOfRef(&unsorted), &mut buf).unwrap_err().kind(),
+        encode_to_slice(&SetOf::from_slice(&unsorted), &mut buf).unwrap_err().kind(),
         &ErrorKind::SetOfNotSorted
     );
     let mut tiny = [0u8; 5];

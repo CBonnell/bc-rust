@@ -62,18 +62,34 @@ fn large_lengths_use_long_form() {
 #[test]
 fn sequences_and_collections_encode() {
     let ints = [1u8, 2, 3];
-    let seq = SequenceOfRef(&ints);
+    let seq = SequenceOf::from_slice(&ints);
     let mut buf = [0u8; 16];
     assert_eq!(
         encode_to_slice(&seq, &mut buf).unwrap(),
         &hex("30 09 02 01 01 02 01 02 02 01 03")[..]
     );
     let empty: [u8; 0] = [];
-    assert_eq!(encode_to_slice(&SequenceOfRef(&empty), &mut buf).unwrap(), &[0x30, 0x00]);
+    assert_eq!(encode_to_slice(&SequenceOf::from_slice(&empty), &mut buf).unwrap(), &[0x30, 0x00]);
     assert_eq!(
-        encode_to_slice(&SetOfRef(&ints), &mut buf).unwrap(),
+        encode_to_slice(&SetOf::from_slice(&ints), &mut buf).unwrap(),
         &hex("31 09 02 01 01 02 01 02 02 01 03")[..]
     );
+    // The deprecated slice wrappers still encode the same, for one release.
+    #[allow(deprecated)]
+    {
+        assert_eq!(
+            encode_to_slice(&SequenceOfRef(&ints), &mut buf).unwrap(),
+            &hex("30 09 02 01 01 02 01 02 02 01 03")[..]
+        );
+        assert_eq!(
+            encode_to_slice(&SetOfRef(&ints), &mut buf).unwrap(),
+            &hex("31 09 02 01 01 02 01 02 02 01 03")[..]
+        );
+        assert_eq!(
+            encode_to_slice(&SetOfRef(&[2u8, 1]), &mut buf).unwrap_err().kind(),
+            &ErrorKind::SetOfNotSorted
+        );
+    }
     // Option encodes nothing when absent.
     assert_eq!(None::<u8>.encoded_len().unwrap(), 0);
     assert_eq!(Some(5u8).encoded_len().unwrap(), 3);

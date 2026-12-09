@@ -79,6 +79,8 @@
 //! | `StringReassembler<ContentValidator<Tokenizer<32>>>` | 1 624 |
 //! | `StreamEncoder<32>` | 784 |
 //! | `SliceReader` | 72 |
+//! | `SequenceOf` / `SetOf` (either form) | 80 |
+//! | `Any` | 72 |
 //! | `Header` | 56 |
 //! | `Config` | 16 |
 //! | `Error` | 24 |
@@ -133,9 +135,9 @@ pub mod stream {
     pub use crate::tokenizer::{Event, EventSource, Step, StepKind, Tokenizer};
 }
 
-pub use collections::{
-    SequenceOf, SequenceOfIter, SequenceOfRef, SetOf, SetOfIter, SetOfRef, sort_der_set_of,
-};
+pub use collections::{SequenceOf, SequenceOfIter, SetOf, SetOfIter, sort_der_set_of};
+#[allow(deprecated)]
+pub use collections::{SequenceOfRef, SetOfRef};
 pub use config::{Config, Deviations, Rules, Tolerance, Tolerances, ValueCount};
 pub use constraint::{
     AlphabetConstrainable, IntervalSet, MAX_INTERVALS, RangeConstrainable, SizeConstrainable,

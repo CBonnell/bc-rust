@@ -4,7 +4,7 @@ use bouncycastle_asn1::*;
 use bouncycastle_asn1_derive::Asn1;
 use libfuzzer_sys::fuzz_target;
 
-#[derive(Asn1, Debug)]
+#[derive(Asn1, Clone, Debug)]
 struct Attribute<'a> {
     oid: Oid<'a>,
     #[asn1(constraint = "SIZE (0..4)")]

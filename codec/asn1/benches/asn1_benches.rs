@@ -4,7 +4,7 @@ use bouncycastle_asn1::*;
 use bouncycastle_asn1_derive::Asn1;
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 
-#[derive(Asn1, Debug)]
+#[derive(Asn1, Clone, Debug)]
 struct RevokedCertificate<'a> {
     serial: Int<'a>,
     revocation_date: UtcTime,
