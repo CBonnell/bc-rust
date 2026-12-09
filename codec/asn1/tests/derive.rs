@@ -275,7 +275,7 @@ fn extensible_structs_skip_or_capture_trailing_components() {
     assert_eq!(enc(&c).unwrap(), bytes);
     // Unknown components must still be well-formed.
     assert!(dec::<Skipping>(h("30 05 02 01 01 04 05"), &Config::DER).is_err());
-    assert_eq!(dec::<Capturing>(h("30 03 02 01 01"), &Config::DER).unwrap().rest.is_empty(), true);
+    assert!(dec::<Capturing>(h("30 03 02 01 01"), &Config::DER).unwrap().rest.is_empty());
 }
 
 // --- Constraints --------------------------------------------------------------------------
@@ -283,7 +283,7 @@ fn extensible_structs_skip_or_capture_trailing_components() {
 const UB_NAME: u32 = 5;
 
 fn is_even(v: &u32) -> bool {
-    v % 2 == 0
+    v.is_multiple_of(2)
 }
 
 #[derive(Asn1, Debug, PartialEq)]
