@@ -11,15 +11,35 @@ use crate::{
 ///
 /// Encoding writes the identifier, the minimal definite length of the contents, and the
 /// contents.
-#[derive(Clone, PartialEq, Eq, Debug)]
+///
+/// Equal when the encodings are equal.
+#[derive(Clone, Debug)]
 pub struct Any<'a> {
     header: Header<'a>,
     raw: &'a [u8],
 }
 
+impl PartialEq for Any<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.raw == other.raw
+    }
+}
+
+impl Eq for Any<'_> {}
+
 impl<'a> Any<'a> {
     pub(crate) fn new(header: Header<'a>, raw: &'a [u8]) -> Self {
         Any { header, raw }
+    }
+
+    /// An `Any` holding the one DER-encoded TLV in `der`.
+    ///
+    /// # Errors
+    ///
+    /// Any error decoding one value under [`Config::DER`](crate::Config::DER), and
+    /// [`ErrorKind::TrailingData`] if bytes follow it.
+    pub fn from_der(der: &'a [u8]) -> Result<Self, Error> {
+        crate::decode_from_slice(der, &crate::Config::DER)
     }
 
     /// The tag.
@@ -57,6 +77,19 @@ impl<'a> Any<'a> {
     pub fn contents_reader(&self, config: &crate::Config) -> SliceReader<'a> {
         SliceReader::with_base(self.contents(), self.header.content_offset(), config)
     }
+
+    /// Decodes this TLV as a `T`, with offsets in the input the `Any` came from.
+    ///
+    /// # Errors
+    ///
+    /// Whatever `T`'s decoder reports, including [`ErrorKind::UnexpectedTag`] when `T` doesn't
+    /// accept this value's tag.
+    pub fn decode_as<T: Decode<'a>>(&self, config: &crate::Config) -> Result<T, Error> {
+        let mut reader = SliceReader::with_base(self.raw, self.header.offset(), config);
+        let value = reader.read::<T>()?;
+        reader.finish()?;
+        Ok(value)
+    }
 }
 
 impl<'a> Decode<'a> for Any<'a> {
@@ -72,8 +105,8 @@ impl MatchTag for Any<'_> {
 }
 
 impl Encode for Any<'_> {
-    fn encoded_len(&self) -> Result<u64, Error> {
-        let len = saturating_to_u64(self.contents().len());
+    fn encoded_len(&self) -> Result<usize, Error> {
+        let len = self.contents().len();
         Ok(header_len(self.tag(), self.constructed(), len).saturating_add(len))
     }
 
@@ -84,93 +117,129 @@ impl Encode for Any<'_> {
     }
 }
 
+/// Implements the tagging traits for an EXPLICIT wrapper whose tag is `$tag`.
+macro_rules! explicit_impls {
+    ($name:ident [$($param:tt)*] [$($arg:tt)*] $tag:expr) => {
+        impl<$($param)*, T> FixedTag for $name<$($arg)*, T> {
+            const TAG: Tag = $tag;
+            const CONSTRUCTED: bool = true;
+        }
+
+        impl<'a, $($param)*, T: Decode<'a>> DecodeValue<'a> for $name<$($arg)*, T> {
+            fn decode_value(
+                header: &Header<'a>,
+                contents: &mut SliceReader<'a>,
+            ) -> Result<Self, Error> {
+                if !header.constructed() {
+                    return Err(Error::new(ErrorKind::WrongUniversalForm, header.offset()));
+                }
+                contents.read::<T>().map($name)
+            }
+        }
+
+        impl<$($param)*, T: Encode> EncodeValue for $name<$($arg)*, T> {
+            fn value_len(&self) -> Result<usize, Error> {
+                self.0.encoded_len()
+            }
+
+            fn encode_value(&self, w: &mut Writer<'_>) -> Result<(), Error> {
+                self.0.encode(w)
+            }
+        }
+
+        impl<$($param)*, T: Encode> $name<$($arg)*, T> {
+            /// The encoded length of `inner` wrapped in this tag, without constructing the
+            /// wrapper.
+            pub fn encoded_len_of(inner: &T) -> Result<usize, Error> {
+                let len = inner.encoded_len()?;
+                Ok(header_len(Self::TAG, true, len).saturating_add(len))
+            }
+
+            /// Writes `inner` wrapped in this tag, without constructing the wrapper.
+            pub fn encode_of(inner: &T, w: &mut Writer<'_>) -> Result<(), Error> {
+                let len = saturating_to_u64(inner.encoded_len()?);
+                w.write_header(Identifier { tag: Self::TAG, constructed: true }, len)?;
+                inner.encode(w)
+            }
+        }
+    };
+}
+
+/// Implements the tagging traits for an IMPLICIT wrapper whose tag is `$tag`.
+macro_rules! implicit_impls {
+    ($name:ident [$($param:tt)*] [$($arg:tt)*] $tag:expr) => {
+        impl<$($param)*, T: FixedTag> FixedTag for $name<$($arg)*, T> {
+            const TAG: Tag = $tag;
+            const CONSTRUCTED: bool = T::CONSTRUCTED;
+        }
+
+        impl<'a, $($param)*, T: DecodeValue<'a>> DecodeValue<'a> for $name<$($arg)*, T> {
+            fn decode_value(
+                header: &Header<'a>,
+                contents: &mut SliceReader<'a>,
+            ) -> Result<Self, Error> {
+                T::decode_value(header, contents).map($name)
+            }
+        }
+
+        impl<$($param)*, T: EncodeValue> EncodeValue for $name<$($arg)*, T> {
+            fn value_len(&self) -> Result<usize, Error> {
+                self.0.value_len()
+            }
+
+            fn encode_value(&self, w: &mut Writer<'_>) -> Result<(), Error> {
+                self.0.encode_value(w)
+            }
+        }
+
+        impl<$($param)*, T: FixedTag + EncodeValue> $name<$($arg)*, T> {
+            /// The encoded length of `inner` retagged with this tag, without constructing the
+            /// wrapper.
+            pub fn encoded_len_of(inner: &T) -> Result<usize, Error> {
+                let len = inner.value_len()?;
+                Ok(header_len(Self::TAG, T::CONSTRUCTED, len).saturating_add(len))
+            }
+
+            /// Writes `inner` retagged with this tag, without constructing the wrapper.
+            pub fn encode_of(inner: &T, w: &mut Writer<'_>) -> Result<(), Error> {
+                let id = Identifier { tag: Self::TAG, constructed: T::CONSTRUCTED };
+                w.write_header(id, saturating_to_u64(inner.value_len()?))?;
+                inner.encode_value(w)
+            }
+        }
+    };
+}
+
 /// An EXPLICIT context-specific tag `[N]` around `T`.
+///
+/// [`ExplicitTagged`] is the same wrapper for any tag class.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Explicit<const N: u32, T>(pub T);
 
-impl<const N: u32, T> FixedTag for Explicit<N, T> {
-    const TAG: Tag = Tag { class: Class::ContextSpecific, number: N };
-    const CONSTRUCTED: bool = true;
-}
-
-impl<'a, const N: u32, T: Decode<'a>> DecodeValue<'a> for Explicit<N, T> {
-    fn decode_value(header: &Header<'a>, contents: &mut SliceReader<'a>) -> Result<Self, Error> {
-        if !header.constructed() {
-            return Err(Error::new(ErrorKind::WrongUniversalForm, header.offset()));
-        }
-        contents.read::<T>().map(Explicit)
-    }
-}
-
-impl<const N: u32, T: Encode> EncodeValue for Explicit<N, T> {
-    fn value_len(&self) -> Result<u64, Error> {
-        self.0.encoded_len()
-    }
-
-    fn encode_value(&self, w: &mut Writer<'_>) -> Result<(), Error> {
-        self.0.encode(w)
-    }
-}
-
-impl<const N: u32, T: Encode> Explicit<N, T> {
-    /// The encoded length of `inner` wrapped in `[N]`, without constructing the wrapper.
-    pub fn encoded_len_of(inner: &T) -> Result<u64, Error> {
-        let len = inner.encoded_len()?;
-        Ok(header_len(Self::TAG, true, len).saturating_add(len))
-    }
-
-    /// Writes `inner` wrapped in `[N]`, without constructing the wrapper.
-    pub fn encode_of(inner: &T, w: &mut Writer<'_>) -> Result<(), Error> {
-        w.write_header(Identifier { tag: Self::TAG, constructed: true }, inner.encoded_len()?)?;
-        inner.encode(w)
-    }
-}
+explicit_impls!(Explicit [const N: u32] [N] Tag { class: Class::ContextSpecific, number: N });
 
 /// An IMPLICIT context-specific tag `[N]` replacing `T`'s tag.
 ///
 /// `T` must be a type with contents of its own: a CHOICE or [`Any`] can't be tagged
-/// implicitly, and trying to is a compile error.
+/// implicitly, and trying to is a compile error. [`ImplicitTagged`] is the same wrapper for
+/// any tag class.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Implicit<const N: u32, T>(pub T);
 
-impl<const N: u32, T: FixedTag> FixedTag for Implicit<N, T> {
-    const TAG: Tag = Tag { class: Class::ContextSpecific, number: N };
-    const CONSTRUCTED: bool = T::CONSTRUCTED;
-}
+implicit_impls!(Implicit [const N: u32] [N] Tag { class: Class::ContextSpecific, number: N });
 
-impl<'a, const N: u32, T: DecodeValue<'a>> DecodeValue<'a> for Implicit<N, T> {
-    fn decode_value(header: &Header<'a>, contents: &mut SliceReader<'a>) -> Result<Self, Error> {
-        T::decode_value(header, contents).map(Implicit)
-    }
-}
+/// An EXPLICIT tag of class `CLASS` ([`Class::code`]: 1, 2 or 3) and number `N` around `T`.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ExplicitTagged<const CLASS: u8, const N: u32, T>(pub T);
 
-impl<const N: u32, T: EncodeValue> EncodeValue for Implicit<N, T> {
-    fn value_len(&self) -> Result<u64, Error> {
-        self.0.value_len()
-    }
+explicit_impls!(ExplicitTagged [const CLASS: u8, const N: u32] [CLASS, N] Tag { class: Class::tagging(CLASS), number: N });
 
-    fn encode_value(&self, w: &mut Writer<'_>) -> Result<(), Error> {
-        self.0.encode_value(w)
-    }
-}
+/// An IMPLICIT tag of class `CLASS` ([`Class::code`]: 1, 2 or 3) and number `N` replacing
+/// `T`'s tag.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ImplicitTagged<const CLASS: u8, const N: u32, T>(pub T);
 
-impl<const N: u32, T: FixedTag + EncodeValue> Implicit<N, T> {
-    /// The encoded length of `inner` retagged `[N]`, without constructing the wrapper.
-    pub fn encoded_len_of(inner: &T) -> Result<u64, Error> {
-        let len = inner.value_len()?;
-        Ok(header_len(Self::TAG, T::CONSTRUCTED, len).saturating_add(len))
-    }
-
-    /// Writes `inner` retagged `[N]`, without constructing the wrapper.
-    pub fn encode_of(inner: &T, w: &mut Writer<'_>) -> Result<(), Error> {
-        let id = Identifier {
-            tag: Tag { class: Class::ContextSpecific, number: N },
-            constructed: T::CONSTRUCTED,
-        };
-        w.write_header(id, inner.value_len()?)?;
-        inner.encode_value(w)
-    }
-}
+implicit_impls!(ImplicitTagged [const CLASS: u8, const N: u32] [CLASS, N] Tag { class: Class::tagging(CLASS), number: N });
 
 /// A decoded value together with the exact bytes it was decoded from, for anything signed or
 /// hashed.
@@ -189,14 +258,13 @@ impl<'a, T: Decode<'a>> Decode<'a> for WithRaw<'a, T> {
     }
 }
 
-impl<T: MatchTag> MatchTag for WithRaw<'_, T> {
-    fn matches_tag(tag: Tag) -> bool {
-        T::matches_tag(tag)
-    }
+impl<T: FixedTag> FixedTag for WithRaw<'_, T> {
+    const TAG: Tag = T::TAG;
+    const CONSTRUCTED: bool = T::CONSTRUCTED;
 }
 
 impl<T: Encode> Encode for WithRaw<'_, T> {
-    fn encoded_len(&self) -> Result<u64, Error> {
+    fn encoded_len(&self) -> Result<usize, Error> {
         self.value.encoded_len()
     }
 
@@ -229,6 +297,15 @@ impl<'a> Unknown<'a> {
     }
 }
 
+/// Compares by encoding.
+impl PartialEq for Unknown<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.reader.remaining() == other.reader.remaining()
+    }
+}
+
+impl Eq for Unknown<'_> {}
+
 impl<'a> IntoIterator for &Unknown<'a> {
     type Item = Result<Any<'a>, Error>;
     type IntoIter = UnknownIter<'a>;
@@ -260,8 +337,8 @@ impl<'a> Iterator for UnknownIter<'a> {
 }
 
 impl Encode for Unknown<'_> {
-    fn encoded_len(&self) -> Result<u64, Error> {
-        self.iter().try_fold(0u64, |sum, any| Ok(sum.saturating_add(any?.encoded_len()?)))
+    fn encoded_len(&self) -> Result<usize, Error> {
+        self.iter().try_fold(0usize, |sum, any| Ok(sum.saturating_add(any?.encoded_len()?)))
     }
 
     fn encode(&self, w: &mut Writer<'_>) -> Result<(), Error> {
@@ -313,7 +390,7 @@ impl<'a, T: Decode<'a>> DecodeValue<'a> for Containing<'a, T> {
 }
 
 impl<T: Encode> EncodeValue for Containing<'_, T> {
-    fn value_len(&self) -> Result<u64, Error> {
+    fn value_len(&self) -> Result<usize, Error> {
         self.value.encoded_len()
     }
 

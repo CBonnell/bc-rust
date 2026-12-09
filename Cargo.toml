@@ -1,5 +1,5 @@
 [workspace]
-members = ["cli", "codec/*", "crypto/*", "mem_usage_benches"]
+members = ["cli", "codec/*", "codec/asn1/no-alloc-check", "crypto/*", "mem_usage_benches"]
 
 [workspace.package]
 edition = "2024"

@@ -1,0 +1,10 @@
+[package]
+name = "bouncycastle-asn1-no-alloc-check"
+version = "0.0.0"
+edition.workspace = true
+description = "Build check: encoding with bouncycastle-asn1, derived code included, needs no alloc"
+publish = false
+
+[dependencies]
+bouncycastle-asn1 = { workspace = true, default-features = false, features = ["derive", "heapless"] }
+heapless = { version = "0.9", default-features = false }

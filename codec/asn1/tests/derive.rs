@@ -12,7 +12,7 @@ fn dec<'a, T: Decode<'a>>(bytes: &'a [u8], config: &Config) -> Result<T, Error> 
 }
 
 fn enc<T: Encode>(v: &T) -> Result<Vec<u8>, Error> {
-    let n = usize::try_from(v.encoded_len()?).unwrap();
+    let n = v.encoded_len()?;
     let mut buf = vec![0u8; n];
     encode_to_slice(v, &mut buf).map(<[u8]>::to_vec)
 }
@@ -24,17 +24,17 @@ fn kind<T: std::fmt::Debug>(r: Result<T, Error>) -> (ErrorKind, u64) {
 
 // --- Name ---------------------------------------------------------------------------------
 
-#[derive(Asn1, Debug, PartialEq)]
+#[derive(Asn1, Clone, Debug, PartialEq, Eq)]
 struct AttributeTypeAndValue<'a> {
     oid: Oid<'a>,
     value: Any<'a>,
 }
 
-#[derive(Asn1, Debug)]
+#[derive(Asn1, Clone, Debug, PartialEq, Eq)]
 #[asn1(transparent)]
 struct RelativeDistinguishedName<'a>(SetOf<'a, AttributeTypeAndValue<'a>>);
 
-#[derive(Asn1, Debug)]
+#[derive(Asn1, Clone, Debug, PartialEq, Eq)]
 #[asn1(transparent)]
 struct Name<'a>(SequenceOf<'a, RelativeDistinguishedName<'a>>);
 
@@ -71,6 +71,88 @@ fn name_vectors() {
     let name = dec::<Name>(sorted, &Config::DER).unwrap();
     assert_eq!(rdn_sizes(&name).unwrap(), [1, 2]);
     assert_eq!(enc(&name).unwrap(), sorted);
+}
+
+// --- Built collections --------------------------------------------------------------------
+
+fn atv(oid: Oid<'static>, value: &str) -> AttributeTypeAndValue<'static> {
+    AttributeTypeAndValue { oid, value: Any::from_der(h(value)).unwrap() }
+}
+
+#[test]
+fn names_build_from_slices() {
+    let c = [atv(oid!("2.5.4.6"), "13 02 55 53")];
+    let o = [atv(oid!("2.5.4.10"), "13 0C 45 78 61 6D 70 6C 65 20 49 6E 63 2E")];
+    let cn = [atv(oid!("2.5.4.3"), "13 06 55 73 65 72 20 31")];
+    let rdns = [
+        RelativeDistinguishedName(SetOf::from_slice(&c)),
+        RelativeDistinguishedName(SetOf::from_slice(&o)),
+        RelativeDistinguishedName(SetOf::from_slice(&cn)),
+    ];
+    let built = Name(SequenceOf::from_slice(&rdns));
+    let der = leak(hex(NAME_DER));
+    assert_eq!(enc(&built).unwrap(), der);
+    assert_eq!(rdn_sizes(&built).unwrap(), [1, 1, 1]);
+
+    let decoded = dec::<Name>(der, &Config::DER).unwrap();
+    assert_eq!(built, decoded);
+    assert_eq!(decoded, built);
+    let sorted = dec::<Name>(leak(hex(NAME_SORTED)), &Config::DER).unwrap();
+    assert_ne!(built, sorted);
+    assert_ne!(sorted, built);
+    let two = Name(SequenceOf::from_slice(&rdns[..2]));
+    assert_ne!(two, decoded);
+    assert_ne!(decoded, two);
+
+    // The multi-valued RDN in the wrong order fails to encode, and encodes once sorted.
+    let mut multi = [o[0].clone(), cn[0].clone()];
+    {
+        let rdns = [
+            RelativeDistinguishedName(SetOf::from_slice(&c)),
+            RelativeDistinguishedName(SetOf::from_slice(&multi)),
+        ];
+        let e = enc(&Name(SequenceOf::from_slice(&rdns))).unwrap_err();
+        assert_eq!(e.kind(), &ErrorKind::SetOfNotSorted);
+    }
+    sort_der_set_of(&mut multi, &mut [0u8; 64]).unwrap();
+    let rdns = [
+        RelativeDistinguishedName(SetOf::from_slice(&c)),
+        RelativeDistinguishedName(SetOf::from_slice(&multi)),
+    ];
+    let built = Name(SequenceOf::from_slice(&rdns));
+    assert_eq!(enc(&built).unwrap(), hex(NAME_SORTED));
+    assert_eq!(built, sorted);
+    assert_eq!(rdn_sizes(&built).unwrap(), [1, 2]);
+    assert!(format!("{built:?}").contains("SequenceOf"));
+}
+
+#[test]
+fn built_collections_iterate_and_measure() {
+    let items = [3u8, 1, 2];
+    let seq = SequenceOf::from_slice(&items);
+    assert_eq!((seq.len(), seq.is_empty()), (3, false));
+    assert_eq!(seq.iter().map(Result::unwrap).collect::<Vec<_>>(), [3, 1, 2]);
+    assert!(seq.iter().deviations().is_empty());
+    assert!(SetOf::<u8>::from_slice(&[]).is_empty());
+    // Encoded and built forms of the same DER value are interchangeable.
+    let decoded: SequenceOf<u8> =
+        decode_from_slice(h("30 09 02 01 03 02 01 01 02 01 02"), &Config::DER).unwrap();
+    assert_eq!(decoded, seq);
+    assert_eq!(enc(&decoded).unwrap(), enc(&seq).unwrap());
+    assert_ne!(SequenceOf::from_slice(&items[..2]), decoded);
+}
+
+#[test]
+fn collections_compare_by_encoding() {
+    let a = leak(hex(NAME_DER));
+    let b = leak(hex(NAME_DER));
+    let (x, y) = (dec::<Name>(a, &Config::DER).unwrap(), dec::<Name>(b, &Config::DER).unwrap());
+    assert_eq!(x, y);
+    let sorted = dec::<Name>(leak(hex(NAME_SORTED)), &Config::DER).unwrap();
+    assert_ne!(x, sorted);
+    let rdns = |n: &Name<'static>| n.0.iter().map(Result::unwrap).collect::<Vec<_>>();
+    assert_eq!(rdns(&x)[0], rdns(&sorted)[0], "the C= RDNs are the same");
+    assert_ne!(rdns(&x)[1], rdns(&sorted)[1]);
 }
 
 // --- SEQUENCE with every field attribute --------------------------------------------------
@@ -259,7 +341,7 @@ struct Skipping {
     version: u8,
 }
 
-#[derive(Asn1, Debug)]
+#[derive(Asn1, Debug, PartialEq, Eq)]
 struct Capturing<'a> {
     version: u8,
     rest: Unknown<'a>,
@@ -275,7 +357,15 @@ fn extensible_structs_skip_or_capture_trailing_components() {
     assert_eq!(enc(&c).unwrap(), bytes);
     // Unknown components must still be well-formed.
     assert!(dec::<Skipping>(h("30 05 02 01 01 04 05"), &Config::DER).is_err());
-    assert_eq!(dec::<Capturing>(h("30 03 02 01 01"), &Config::DER).unwrap().rest.is_empty(), true);
+    assert!(dec::<Capturing>(h("30 03 02 01 01"), &Config::DER).unwrap().rest.is_empty());
+    assert_eq!(
+        c,
+        dec::<Capturing>(leak(hex("30 0A 02 01 01 05 00 04 01 AA 80 00")), &Config::DER).unwrap()
+    );
+    assert_ne!(
+        c,
+        dec::<Capturing>(h("30 0A 02 01 01 05 00 04 01 AB 80 00"), &Config::DER).unwrap()
+    );
 }
 
 // --- Constraints --------------------------------------------------------------------------
@@ -283,7 +373,7 @@ fn extensible_structs_skip_or_capture_trailing_components() {
 const UB_NAME: u32 = 5;
 
 fn is_even(v: &u32) -> bool {
-    v % 2 == 0
+    v.is_multiple_of(2)
 }
 
 #[derive(Asn1, Debug, PartialEq)]
@@ -484,4 +574,205 @@ fn oid_macro() {
     assert_eq!(SHA256_RSA.as_bytes(), &hex("2A 86 48 86 F7 0D 01 01 0B")[..]);
     assert_eq!(oid!("2.5.4.3"), Oid::new(&[0x55, 0x04, 0x03]).unwrap());
     assert_eq!(oid!("2.999.3").arcs().collect::<Vec<_>>(), [2, 999, 3]);
+}
+
+// --- WithRaw after OPTIONAL fields --------------------------------------------------------
+
+#[derive(Asn1, Debug)]
+struct SignedPart<'a> {
+    flag: Option<bool>,
+    body: WithRaw<'a, Int<'a>>,
+}
+
+#[test]
+fn with_raw_follows_optional_fields() {
+    let bytes = leak(hex("30 06 01 01 FF 02 01 07"));
+    let v = dec::<SignedPart>(bytes, &Config::DER).unwrap();
+    assert_eq!(v.flag, Some(true));
+    assert_eq!(v.body.value.as_bytes(), [7]);
+    assert_eq!(v.body.raw, h("02 01 07"));
+    assert_eq!(enc(&v).unwrap(), bytes);
+
+    let v = dec::<SignedPart>(h("30 03 02 01 07"), &Config::DER).unwrap();
+    assert_eq!(v.flag, None);
+    assert_eq!(<WithRaw<Int> as FixedTag>::TAG, Tag::INTEGER);
+    assert!(<WithRaw<Int> as MatchTag>::matches_tag(Tag::INTEGER));
+    assert!(dec::<SignedPart>(h("30 03 04 01 07"), &Config::DER).is_err());
+}
+
+// --- APPLICATION and PRIVATE tags ---------------------------------------------------------
+
+#[derive(Asn1, Debug, PartialEq)]
+struct Inner {
+    n: u8,
+}
+
+#[derive(Asn1, Debug, PartialEq)]
+struct Classes {
+    #[asn1(implicit = 1, class = application)]
+    app: u8,
+    #[asn1(explicit = 2, class = private)]
+    private: Inner,
+}
+
+// `[0]` and `[APPLICATION 0]` are different tags, so this OPTIONAL run is unambiguous.
+#[derive(Asn1, Debug, PartialEq)]
+struct MixedClasses {
+    #[asn1(implicit = 0)]
+    context: Option<u8>,
+    #[asn1(implicit = 0, class = application)]
+    application: Option<u8>,
+    #[asn1(explicit = 0, class = private)]
+    private: Option<u8>,
+}
+
+#[derive(Asn1, Debug, PartialEq)]
+enum ClassChoice {
+    #[asn1(implicit = 0)]
+    Context(u8),
+    #[asn1(implicit = 0, class = application)]
+    Application(u8),
+    #[asn1(explicit = 0, class = private)]
+    Private(u8),
+}
+
+#[test]
+fn application_and_private_tags() {
+    let bytes = leak(hex("30 0A 41 01 05 E2 05 30 03 02 01 07"));
+    let v = dec::<Classes>(bytes, &Config::DER).unwrap();
+    assert_eq!(v, Classes { app: 5, private: Inner { n: 7 } });
+    assert_eq!(enc(&v).unwrap(), bytes);
+    // A context-specific [1] is not [APPLICATION 1].
+    let e = dec::<Classes>(h("30 0A 81 01 05 E2 05 30 03 02 01 07"), &Config::DER).unwrap_err();
+    assert_eq!(
+        e.kind(),
+        &ErrorKind::UnexpectedTag {
+            expected: Some(Tag { class: Class::Application, number: 1 }),
+            found: Tag::context(1)
+        }
+    );
+
+    for (hex_bytes, value) in [
+        ("30 03 80 01 01", MixedClasses { context: Some(1), application: None, private: None }),
+        ("30 03 40 01 02", MixedClasses { context: None, application: Some(2), private: None }),
+        (
+            "30 05 E0 03 02 01 03",
+            MixedClasses { context: None, application: None, private: Some(3) },
+        ),
+    ] {
+        let bytes = leak(hex(hex_bytes));
+        assert_eq!(dec::<MixedClasses>(bytes, &Config::DER).unwrap(), value);
+        assert_eq!(enc(&value).unwrap(), bytes);
+    }
+
+    for (hex_bytes, value) in [
+        ("80 01 01", ClassChoice::Context(1)),
+        ("40 01 02", ClassChoice::Application(2)),
+        ("E0 03 02 01 03", ClassChoice::Private(3)),
+    ] {
+        let bytes = leak(hex(hex_bytes));
+        assert_eq!(dec::<ClassChoice>(bytes, &Config::DER).unwrap(), value);
+        assert_eq!(enc(&value).unwrap(), bytes);
+    }
+    assert_eq!(<ClassChoice as StaticTags>::TAGS.len(), 3);
+}
+
+// --- Type-level tolerances ----------------------------------------------------------------
+
+#[derive(Asn1, Debug, PartialEq)]
+#[asn1(tolerate(encoded_default))]
+struct Lenient {
+    #[asn1(explicit = 0, default = 0u8)]
+    version: u8,
+    #[asn1(default = false)]
+    critical: bool,
+    #[asn1(implicit = 1, default = 7u8, tolerate(none))]
+    strict: u8,
+    value: u8,
+}
+
+#[derive(Asn1, Debug, PartialEq)]
+#[asn1(set, tolerate(encoded_default, unsorted_set_of))]
+struct LenientSet<'a> {
+    #[asn1(default = false)]
+    flag: bool,
+    #[asn1(explicit = 0)]
+    rdn: SetOf<'a, u8>,
+}
+
+#[test]
+fn container_tolerances_apply_to_every_field_that_can_carry_them() {
+    let tolerant = Config::DER.with_tolerances(Tolerances::NONE.with(Tolerance::EncodedDefault));
+    // version [0] 0 and critical FALSE, both encoded defaults.
+    let both = leak(hex("30 0B A0 03 02 01 00 01 01 00 02 01 05"));
+    let mut r = SliceReader::new(both, &tolerant);
+    assert_eq!(
+        r.read::<Lenient>().unwrap(),
+        Lenient { version: 0, critical: false, strict: 7, value: 5 }
+    );
+    assert!(r.deviations().contains(Tolerance::EncodedDefault));
+    // The schema opted in, but the config alone decides: strict DER still rejects.
+    assert_eq!(kind(dec::<Lenient>(both, &Config::DER)), (ErrorKind::DefaultValueEncoded, 2));
+    let critical = leak(hex("30 06 01 01 00 02 01 05"));
+    assert_eq!(kind(dec::<Lenient>(critical, &Config::DER)), (ErrorKind::DefaultValueEncoded, 2));
+    assert!(dec::<Lenient>(critical, &tolerant).is_ok());
+    // `tolerate(none)` keeps one field strict under the tolerant config.
+    let strict = leak(hex("30 06 81 01 07 02 01 05"));
+    assert_eq!(kind(dec::<Lenient>(strict, &tolerant)), (ErrorKind::DefaultValueEncoded, 2));
+    assert!(dec::<Lenient>(strict, &Config::BER).is_ok());
+
+    // On a SET, `unsorted_set_of` reaches the SetOf inside the explicit field.
+    let unsorted = leak(hex("31 0A A0 08 31 06 02 01 02 02 01 01"));
+    let both = Tolerances::NONE.with(Tolerance::UnsortedSetOf).with(Tolerance::EncodedDefault);
+    let set = dec::<LenientSet>(unsorted, &Config::DER.with_tolerances(both)).unwrap();
+    assert_eq!(set.rdn.len(), 2);
+    assert_eq!(kind(dec::<LenientSet>(unsorted, &Config::DER)), (ErrorKind::SetOfNotSorted, 9));
+}
+
+// --- `check` hooks ------------------------------------------------------------------------
+
+fn not_null_tagged(v: &Checked) -> Result<(), ErrorKind> {
+    if v.n == 0 {
+        Err(ErrorKind::UnexpectedTag { expected: Some(Tag::INTEGER), found: Tag::NULL })
+    } else {
+        Ok(())
+    }
+}
+
+fn odd(v: &u8) -> Result<(), ErrorKind> {
+    if v % 2 == 1 { Ok(()) } else { Err(ErrorKind::InvalidValue(ValueError::IntegerOutOfRange)) }
+}
+
+fn small(v: &u8) -> bool {
+    *v < 100
+}
+
+#[derive(Asn1, Debug, PartialEq)]
+#[asn1(check = not_null_tagged)]
+struct Checked {
+    n: u8,
+    #[asn1(validate = small, check = odd)]
+    m: u8,
+}
+
+#[test]
+fn check_hooks_report_their_own_error_kind() {
+    let ok = leak(hex("30 06 02 01 01 02 01 03"));
+    assert_eq!(dec::<Checked>(ok, &Config::DER).unwrap(), Checked { n: 1, m: 3 });
+    assert_eq!(enc(&Checked { n: 1, m: 3 }).unwrap(), ok);
+
+    // Type-level: at the struct's offset on decode, 0 on encode.
+    let unexpected = ErrorKind::UnexpectedTag { expected: Some(Tag::INTEGER), found: Tag::NULL };
+    assert_eq!(
+        kind(dec::<Checked>(h("30 06 02 01 00 02 01 03"), &Config::DER)),
+        (unexpected.clone(), 0)
+    );
+    assert_eq!(kind(enc(&Checked { n: 0, m: 3 })), (unexpected, 0));
+
+    // Field-level: at the field's offset, after `validate`.
+    let even = ErrorKind::InvalidValue(ValueError::IntegerOutOfRange);
+    assert_eq!(kind(dec::<Checked>(h("30 06 02 01 01 02 01 04"), &Config::DER)), (even.clone(), 5));
+    assert_eq!(kind(enc(&Checked { n: 1, m: 4 })), (even, 0));
+    let big = kind(dec::<Checked>(h("30 06 02 01 01 02 01 65"), &Config::DER));
+    assert_eq!(big, (ErrorKind::ConstraintViolated, 5));
 }

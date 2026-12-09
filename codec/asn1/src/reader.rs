@@ -9,6 +9,19 @@ use crate::{
 /// The deepest nesting a reader accepts.
 pub(crate) const MAX_DEPTH: usize = 32;
 
+/// Decodes `input` as exactly one `T`.
+///
+/// # Errors
+///
+/// Whatever `T`'s decoder reports, and [`ErrorKind::TrailingData`] if bytes remain after the
+/// value.
+pub fn decode_from_slice<'a, T: Decode<'a>>(input: &'a [u8], config: &Config) -> Result<T, Error> {
+    let mut reader = SliceReader::new(input, config);
+    let value = reader.read::<T>()?;
+    reader.finish()?;
+    Ok(value)
+}
+
 /// Zero-copy typed decoding over a contiguous slice that holds each TLV whole.
 ///
 /// The input is usually one TLV, such as a certificate, but may be several back to back: each
@@ -226,6 +239,11 @@ impl<'a> SliceReader<'a> {
     /// The absolute offset of the next unread byte.
     pub fn offset(&self) -> u64 {
         self.offset
+    }
+
+    /// The unread input.
+    pub(crate) fn remaining(&self) -> &'a [u8] {
+        self.rest
     }
 
     /// Whether the input is exhausted.

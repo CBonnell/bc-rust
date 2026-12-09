@@ -11,7 +11,7 @@ fn dec<'a, T: Decode<'a>>(bytes: &'a [u8], config: &Config) -> Result<T, Error> 
 }
 
 fn enc<T: Encode>(v: &T) -> Vec<u8> {
-    let n = usize::try_from(v.encoded_len().unwrap()).unwrap();
+    let n = v.encoded_len().unwrap();
     let mut buf = vec![0u8; n];
     encode_to_slice(v, &mut buf).unwrap().to_vec()
 }
@@ -258,7 +258,9 @@ fn check_utc(hx: &str, expected: Option<(u16, u8, u8, u8, u8, u8)>) {
     let bytes = hex(hx);
     for config in [Config::BER, Config::DER] {
         match (dec::<UtcTime>(&bytes, &config), expected) {
-            (Ok(t), Some(e)) => assert_eq!((t.year, t.month, t.day, t.hour, t.minute, t.second), e),
+            (Ok(t), Some(e)) => {
+                assert_eq!((t.year(), t.month(), t.day(), t.hour(), t.minute(), t.second()), e)
+            }
             (Err(e), None) => {
                 assert_eq!(e.kind(), &ErrorKind::InvalidValue(ValueError::InvalidTime))
             }
@@ -273,10 +275,13 @@ fn check_utc(hx: &str, expected: Option<(u16, u8, u8, u8, u8, u8)>) {
 #[test]
 fn times() {
     let t = both::<UtcTime>(h("17 0D 39 31 30 35 30 36 32 33 34 35 34 30 5A"));
-    assert_eq!((t.year, t.month, t.day, t.hour, t.minute, t.second), (1991, 5, 6, 23, 45, 40));
+    assert_eq!(
+        (t.year(), t.month(), t.day(), t.hour(), t.minute(), t.second()),
+        (1991, 5, 6, 23, 45, 40)
+    );
     let g = both::<GeneralizedTime>(h("18 0F 39 39 39 39 31 32 33 31 32 33 35 39 35 39 5A"));
     assert_eq!(
-        (g.year, g.month, g.day, g.hour, g.minute, g.second, g.nanos),
+        (g.year(), g.month(), g.day(), g.hour(), g.minute(), g.second(), g.nanos()),
         (9999, 12, 31, 23, 59, 59, 0)
     );
     // Years and day ranges.
@@ -310,12 +315,12 @@ fn times() {
     // Fractions in DER: no trailing zeros, at most nine digits.
     let frac =
         both::<GeneralizedTime>(h("18 12 32 30 32 30 30 31 30 31 30 30 30 30 30 30 2E 35 31 5A"));
-    assert_eq!(frac.nanos, 510_000_000);
+    assert_eq!(frac.nanos(), 510_000_000);
     let bytes = hex("18 12 32 30 32 30 30 31 30 31 30 30 30 30 30 30 2E 35 30 5A");
     assert!(dec::<GeneralizedTime>(&bytes, &Config::DER).is_err());
     let nine =
         hex("18 19 32 30 32 30 30 31 30 31 30 30 30 30 30 30 2E 31 32 33 34 35 36 37 38 39 5A");
-    assert_eq!(both::<GeneralizedTime>(&nine).nanos, 123_456_789);
+    assert_eq!(both::<GeneralizedTime>(&nine).nanos(), 123_456_789);
     let ten =
         hex("18 1A 32 30 32 30 30 31 30 31 30 30 30 30 30 30 2E 31 32 33 34 35 36 37 38 39 31 5A");
     for config in [Config::BER, Config::DER] {
@@ -326,58 +331,82 @@ fn times() {
     }
 }
 
-#[cfg(not(feature = "ber-time"))]
+// --- Building times and Any ---------------------------------------------------------------
+
 #[test]
-fn ber_time_forms_need_the_feature() {
-    let bytes = hex("17 11 39 31 30 35 30 36 31 36 34 35 34 30 2D 30 37 30 30");
-    for config in [Config::BER, Config::DER] {
-        assert_eq!(
-            dec::<UtcTime>(&bytes, &config).unwrap_err().kind(),
-            &ErrorKind::InvalidValue(ValueError::InvalidTime)
-        );
+fn time_constructors_check_the_calendar() {
+    let t = UtcTime::new(1991, 5, 6, 23, 45, 40).unwrap();
+    assert_eq!(enc(&t), hex("17 0D 39 31 30 35 30 36 32 33 34 35 34 30 5A"));
+    assert_eq!(dec::<UtcTime>(&enc(&t), &Config::DER).unwrap(), t);
+    let g = GeneralizedTime::new(9999, 12, 31, 23, 59, 59, 0).unwrap();
+    assert_eq!(enc(&g), hex("18 0F 39 39 39 39 31 32 33 31 32 33 35 39 35 39 5A"));
+    assert_eq!(dec::<GeneralizedTime>(&enc(&g), &Config::DER).unwrap(), g);
+    assert_eq!(
+        GeneralizedTime::new(2020, 1, 1, 0, 0, 0, 510_000_000).unwrap().nanos(),
+        510_000_000
+    );
+
+    assert_eq!(UtcTime::new(1991, 5, 6, 24, 0, 0), Err(ValueError::InvalidTime));
+    assert_eq!(UtcTime::new(1991, 4, 31, 0, 0, 0), Err(ValueError::InvalidTime));
+    assert_eq!(UtcTime::new(1949, 12, 31, 23, 59, 59), Err(ValueError::InvalidTime));
+    assert_eq!(UtcTime::new(2050, 1, 1, 0, 0, 0), Err(ValueError::InvalidTime));
+    assert!(UtcTime::new(2000, 2, 29, 0, 0, 0).is_ok());
+    assert_eq!(GeneralizedTime::new(2020, 1, 1, 24, 0, 0, 0), Err(ValueError::InvalidTime));
+    assert_eq!(GeneralizedTime::new(2021, 4, 31, 0, 0, 0, 0), Err(ValueError::InvalidTime));
+    assert_eq!(GeneralizedTime::new(1900, 2, 29, 0, 0, 0, 0), Err(ValueError::InvalidTime));
+    assert_eq!(GeneralizedTime::new(2020, 1, 1, 0, 0, 60, 0), Err(ValueError::InvalidTime));
+    assert_eq!(
+        GeneralizedTime::new(2020, 1, 1, 0, 0, 0, 1_000_000_000),
+        Err(ValueError::InvalidTime)
+    );
+}
+
+#[test]
+fn time_encoded_len_matches_encoding() {
+    let t = UtcTime::new(1991, 5, 6, 23, 45, 40).unwrap();
+    assert_eq!(t.encoded_len().unwrap(), 15);
+    assert_eq!(enc(&t).len(), 15);
+    for (nanos, content_len) in
+        [(0, 15), (500_000_000, 17), (510_000_000, 18), (123_456_789, 25), (1, 25), (100, 23)]
+    {
+        let g = GeneralizedTime::new(2020, 1, 1, 0, 0, 0, nanos).unwrap();
+        assert_eq!(g.encoded_len().unwrap(), 2 + content_len, "nanos {nanos}");
+        let mut big = [0u8; 64];
+        assert_eq!(encode_to_slice(&g, &mut big).unwrap().len(), 2 + content_len, "nanos {nanos}");
     }
 }
 
-#[cfg(feature = "ber-time")]
 #[test]
-fn ber_time_forms() {
-    let bytes = hex("17 11 39 31 30 35 30 36 31 36 34 35 34 30 2D 30 37 30 30");
-    let t = ber_only::<UtcTime>(&bytes, ErrorKind::InvalidValue(ValueError::InvalidTime));
-    assert_eq!((t.hour, t.minute, t.second, t.utc_offset_minutes), (16, 45, 40, Some(-420)));
-    let t = dec::<UtcTime>(h("17 0B 39 31 30 35 30 36 32 33 34 35 5A"), &Config::BER).unwrap();
-    assert_eq!((t.minute, t.second), (45, 0));
-    let t = dec::<UtcTime>(h("17 0F 39 31 30 35 30 36 32 33 34 35 2B 30 31 33 30"), &Config::BER)
-        .unwrap();
-    assert_eq!(t.utc_offset_minutes, Some(90));
-    let g = |s: &str| {
-        let mut v = vec![0x18, s.len() as u8];
-        v.extend(s.bytes());
-        dec::<GeneralizedTime>(&v, &Config::BER)
-    };
-    let t = g("2020010112Z").unwrap();
-    assert_eq!((t.hour, t.minute, t.second), (12, 0, 0));
-    let t = g("2020010112.5Z").unwrap();
-    assert_eq!((t.hour, t.minute, t.second, t.nanos), (12, 30, 0, 0));
-    let t = g("202001011230,25").unwrap();
-    assert_eq!((t.minute, t.second, t.local), (30, 15, true));
-    let t = g("20200101123045.123456789+0530").unwrap();
-    assert_eq!((t.nanos, t.utc_offset_minutes, t.local), (123_456_789, Some(330), false));
-    let t = g("2020010112-05").unwrap();
-    assert_eq!(t.utc_offset_minutes, Some(-300));
-    assert!(g("2020010124Z").is_err());
-    assert!(g("20200101123045.1234567891Z").is_err());
-    assert!(g("20200101123045.Z").is_err());
-    assert!(g("2020010112+2400").is_err());
-    assert!(g("20200230123045Z").is_err());
-    assert!(g("20200101123045Zjunk").is_err());
-    // DER still rejects them.
-    assert!(
-        dec::<GeneralizedTime>(
-            &[0x18, 0x0B, b'2', b'0', b'2', b'0', b'0', b'1', b'0', b'1', b'1', b'2', b'Z'],
-            &Config::DER
-        )
-        .is_err()
-    );
+fn any_from_der_takes_one_tlv() {
+    let any = Any::from_der(h("05 00")).unwrap();
+    assert_eq!((any.tag(), any.contents()), (Tag::NULL, &[][..]));
+    assert_eq!(enc(&any), hex("05 00"));
+    let e = Any::from_der(h("05 00 05 00")).unwrap_err();
+    assert_eq!((e.kind(), e.offset()), (&ErrorKind::TrailingData, 2));
+    assert_eq!(Any::from_der(h("05 81 00")).unwrap_err().kind(), &ErrorKind::NonMinimalLength);
+    assert_eq!(Any::from_der(&[]).unwrap_err().kind(), &ErrorKind::Truncated);
+}
+
+#[test]
+fn ber_only_time_forms_are_rejected() {
+    // Valid BER time syntax that only the DER forms are accepted over.
+    for bytes in [
+        hex("17 11 39 31 30 35 30 36 31 36 34 35 34 30 2D 30 37 30 30"),
+        hex("17 0B 39 31 30 35 30 36 32 33 34 35 5A"),
+        hex("18 0B 32 30 32 30 30 31 30 31 31 32 5A"),
+        hex("18 11 32 30 32 30 30 31 30 31 31 32 33 30 34 35 2C 35 5A"),
+        hex("18 0E 32 30 32 30 30 31 30 31 31 32 33 30 34 35"),
+    ] {
+        for config in [Config::BER, Config::DER] {
+            let tag = bytes[0];
+            let kind = if tag == 0x17 {
+                dec::<UtcTime>(&bytes, &config).unwrap_err().kind().clone()
+            } else {
+                dec::<GeneralizedTime>(&bytes, &config).unwrap_err().kind().clone()
+            };
+            assert_eq!(kind, ErrorKind::InvalidValue(ValueError::InvalidTime), "{bytes:02X?}");
+        }
+    }
 }
 
 #[test]
@@ -385,21 +414,18 @@ fn constructed_times_decode_by_copying_segments() {
     // UTCTime 910506234540Z split over two OCTET STRING segments.
     let bytes = hex("37 80 04 04 39 31 30 35 04 09 30 36 32 33 34 35 34 30 5A 00 00");
     let t = dec::<UtcTime>(&bytes, &Config::BER).unwrap();
-    assert_eq!((t.year, t.month, t.second), (1991, 5, 40));
+    assert_eq!((t.year(), t.month(), t.second()), (1991, 5, 40));
     assert_eq!(
         dec::<UtcTime>(&bytes, &Config::DER).unwrap_err().kind(),
         &ErrorKind::ConstructedNotAllowed
     );
     let nested = hex("37 80 04 04 39 31 30 35 24 80 04 09 30 36 32 33 34 35 34 30 5A 00 00 00 00");
-    assert_eq!(dec::<UtcTime>(&nested, &Config::BER).unwrap().second, 40);
+    assert_eq!(dec::<UtcTime>(&nested, &Config::BER).unwrap().second(), 40);
     let implicit = hex("A0 80 04 04 39 31 30 35 04 09 30 36 32 33 34 35 34 30 5A 00 00");
-    assert_eq!(dec::<Implicit<0, UtcTime>>(&implicit, &Config::BER).unwrap().0.second, 40);
+    assert_eq!(dec::<Implicit<0, UtcTime>>(&implicit, &Config::BER).unwrap().0.second(), 40);
     let wrong = |found| ErrorKind::UnexpectedTag { expected: Some(Tag::OCTET_STRING), found };
     let repeated = hex("37 80 17 04 39 31 30 35 17 09 30 36 32 33 34 35 34 30 5A 00 00");
-    assert_eq!(
-        dec::<UtcTime>(&repeated, &Config::BER).unwrap_err().kind(),
-        &wrong(Tag::UTC_TIME)
-    );
+    assert_eq!(dec::<UtcTime>(&repeated, &Config::BER).unwrap_err().kind(), &wrong(Tag::UTC_TIME));
     let repeated = hex("A0 80 80 04 39 31 30 35 80 09 30 36 32 33 34 35 34 30 5A 00 00");
     assert_eq!(
         dec::<Implicit<0, UtcTime>>(&repeated, &Config::BER).unwrap_err().kind(),
@@ -427,4 +453,39 @@ fn size_and_range_traits_use_characters() {
     let s = Utf8String::new("한국어");
     assert_eq!(s.constraint_size(), 3);
     assert_eq!(BitString::new(6, &[0, 0, 0]).unwrap().constraint_size(), 18);
+}
+
+#[test]
+fn tagging_wrappers_for_every_class() {
+    // [APPLICATION 1] IMPLICIT INTEGER 5
+    assert_eq!(enc(&ImplicitTagged::<1, 1, u8>(5)), hex("41 01 05"));
+    assert_eq!(dec::<ImplicitTagged<1, 1, u8>>(h("41 01 05"), &Config::DER).unwrap().0, 5);
+    // [PRIVATE 2] EXPLICIT SEQUENCE OF INTEGER
+    let empty = dec::<SequenceOf<u8>>(h("30 00"), &Config::DER).unwrap();
+    assert_eq!(enc(&ExplicitTagged::<3, 2, _>(empty)), hex("E2 02 30 00"));
+    // Class 2 is context-specific, the same encoding as `Explicit`.
+    assert_eq!(enc(&ExplicitTagged::<2, 1, u8>(5)), enc(&Explicit::<1, u8>(5)));
+    assert_eq!(
+        <ExplicitTagged<1, 40, u8> as FixedTag>::TAG,
+        Tag { class: Class::Application, number: 40 }
+    );
+    assert_eq!(enc(&ExplicitTagged::<1, 40, u8>(5)), hex("7F 28 03 02 01 05"));
+    assert_eq!(Class::from_code(Class::Private.code()), Some(Class::Private));
+    assert_eq!(Class::from_code(4), None);
+}
+
+#[test]
+fn any_equality_ignores_position() {
+    // The same TLV at offset 0 and at offset 2 of another input.
+    let alone = Any::from_der(h("05 00")).unwrap();
+    let mut r = SliceReader::new(h("05 00 05 00"), &Config::DER);
+    let first: Any = r.read().unwrap();
+    let second: Any = r.read().unwrap();
+    assert_eq!(second.header().offset(), 2);
+    assert_eq!(alone, second);
+    assert_eq!(first, second);
+    assert_ne!(alone, Any::from_der(h("04 00")).unwrap());
+    // BER and DER encodings of the same value differ.
+    let ber = decode_from_slice::<Any>(h("05 81 00"), &Config::BER).unwrap();
+    assert_ne!(alone, ber);
 }

@@ -18,8 +18,20 @@ pub struct FieldInfo {
     pub attrs: FieldAttrs,
 }
 
-pub fn analyze(index: usize, field: &Field) -> Result<FieldInfo> {
-    let attrs = attrs::field(&field.attrs)?;
+/// Analyzes `field`; `inherited` are the container's `tolerate(..)` tolerances.
+pub fn analyze(index: usize, field: &Field, inherited: &[Tolerance]) -> Result<FieldInfo> {
+    let mut attrs = attrs::field(&field.attrs)?;
+    if !attrs.tolerate_none {
+        for &t in inherited {
+            let applies = match t {
+                Tolerance::EncodedDefault => attrs.default.is_some(),
+                Tolerance::UnsortedSetOf => true,
+            };
+            if applies && !attrs.tolerate.contains(&t) {
+                attrs.tolerate.push(t);
+            }
+        }
+    }
     let member = match &field.ident {
         Some(name) => quote!(#name),
         None => {
@@ -54,11 +66,7 @@ impl FieldInfo {
     /// The type that is actually read from the wire.
     pub fn wire(&self) -> TokenStream {
         let ty = &self.value_ty;
-        match &self.attrs.tagging {
-            Tagging::None => quote!(#ty),
-            Tagging::Explicit(n) => quote!(::bouncycastle_asn1::Explicit<#n, #ty>),
-            Tagging::Implicit(n) => quote!(::bouncycastle_asn1::Implicit<#n, #ty>),
-        }
+        self.attrs.tagging.wire(&quote!(#ty))
     }
 
     /// Extracts the value from the wire wrapper.
@@ -91,14 +99,14 @@ impl FieldInfo {
         self.attrs.tolerate.contains(&Tolerance::EncodedDefault)
     }
 
-    /// Statements that return `ConstraintViolated` unless the field's constraints and
-    /// `validate` hook hold for `value`, a reference expression.
-    pub fn checks(&self, value: &TokenStream, on_error: &TokenStream) -> Result<TokenStream> {
-        let mut conditions = crate::constraint::check_expr(&self.attrs.constraints, value)?;
-        if let Some(path) = &self.attrs.validate {
-            conditions.push(quote!(#path(#value)));
-        }
-        Ok(quote! { #( if !(#conditions) { return Err(#on_error); } )* })
+    /// Statements that return an error at `offset` unless the field's constraints, `validate`
+    /// hook and `check` hook hold for `value`, a reference expression.
+    pub fn checks(&self, value: &TokenStream, offset: &TokenStream) -> Result<TokenStream> {
+        let conditions = crate::constraint::check_expr(&self.attrs.constraints, value)?;
+        let on_error = crate::error_kind(quote!(ConstraintViolated), offset.clone());
+        let hooks =
+            crate::hooks(self.attrs.validate.as_ref(), self.attrs.check.as_ref(), value, offset);
+        Ok(quote! { #( if !(#conditions) { return Err(#on_error); } )* #hooks })
     }
 }
 
@@ -126,11 +134,7 @@ impl FieldInfo {
     /// The wire type with lifetimes erased.
     pub fn static_wire(&self) -> TokenStream {
         let ty = erase_lifetimes(&self.value_ty);
-        match &self.attrs.tagging {
-            Tagging::None => quote!(#ty),
-            Tagging::Explicit(n) => quote!(::bouncycastle_asn1::Explicit<#n, #ty>),
-            Tagging::Implicit(n) => quote!(::bouncycastle_asn1::Implicit<#n, #ty>),
-        }
+        self.attrs.tagging.wire(&quote!(#ty))
     }
 }
 

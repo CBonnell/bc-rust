@@ -58,15 +58,29 @@ mod structs;
 /// | --- | --- | --- |
 /// | `#[asn1(set)]` | struct | Encode as SET instead of SEQUENCE |
 /// | `#[asn1(transparent)]` | single-field struct | Encode as the inner type |
-/// | `#[asn1(extensible)]` | struct or enum | Unknown trailing components or alternatives are accepted |
+/// | `#[asn1(extensible)]` | struct or enum | Accept unknown trailing components or alternatives; see Extensibility |
 /// | `explicit = N` / `implicit = N` | field or variant | Context-specific tag N |
+/// | `class = application` / `class = private` | field or variant with `explicit` or `implicit` | APPLICATION or PRIVATE tag N |
 /// | `default = <expr>` | field | DEFAULT value; omitted when encoding equal values |
 /// | `constraint = "<X.680 constraint>"` | field or transparent struct | Subtype constraint, repeatable |
-/// | `validate = path` | field or type | Custom check, `fn(&T) -> bool` |
+/// | `validate = path` | field or type | Custom check, `fn(&T) -> bool`; failure is `ConstraintViolated` |
+/// | `check = path` | field or type | Custom check, `fn(&T) -> Result<(), ErrorKind>`; failure is the returned kind |
 /// | `der` | field | Decode this field's subtree under DER rules |
 /// | `tolerate(encoded_default)` | field with `default` | Accept an encoded default when `Tolerance::EncodedDefault` is set |
 /// | `tolerate(unsorted_set_of)` | `SetOf` field | Accept unsorted DER SET OF when `Tolerance::UnsortedSetOf` is set |
-/// | `defined_by = "field", set = Type` | `Any` field | Check the open type through `Type: DefinedBySet` |
+/// | `tolerate(..)` | SEQUENCE or SET struct | The same, on every field that can carry it |
+/// | `tolerate(none)` | field | The struct's `tolerate(..)` doesn't apply to this field |
+/// | `defined_by = "field", set = Type` | `Any` field | Validate the open type through `Type: DefinedBySet`; see Open types |
+///
+/// # Extensibility
+///
+/// An extensible struct skips unknown trailing components, or captures them in a last field
+/// of type `Unknown`. An extensible enum needs an `Unknown(Any<'a>)` variant to receive them.
+///
+/// # Open types
+///
+/// `defined_by` only validates: the field stays an `Any`. Use `Any::decode_as` for the typed
+/// value.
 ///
 /// # Compile-time checks
 ///
@@ -124,6 +138,26 @@ pub(crate) fn library() -> TokenStream2 {
 pub(crate) fn error_kind(kind: TokenStream2, offset: TokenStream2) -> TokenStream2 {
     let lib = library();
     quote!(#lib::Error::new(#lib::ErrorKind::#kind, #offset))
+}
+
+/// Statements that run the `validate` and `check` hooks on `value`, a reference expression.
+pub(crate) fn hooks(
+    validate: Option<&syn::Path>,
+    check: Option<&syn::Path>,
+    value: &TokenStream2,
+    offset: &TokenStream2,
+) -> TokenStream2 {
+    let lib = library();
+    let on_error = error_kind(quote!(ConstraintViolated), offset.clone());
+    let validate = validate.map(|path| quote!( if !#path(#value) { return Err(#on_error); } ));
+    let check = check.map(|path| {
+        quote! {
+            if let ::core::result::Result::Err(__asn1_kind) = #path(#value) {
+                return Err(#lib::Error::new(__asn1_kind, #offset));
+            }
+        }
+    });
+    quote!( #validate #check )
 }
 
 /// Generics split for impl blocks, with a lifetime for the decoded data.

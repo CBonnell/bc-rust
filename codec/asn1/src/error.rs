@@ -48,6 +48,13 @@ impl fmt::Display for Error {
 
 impl core::error::Error for Error {}
 
+/// An [`ErrorKind::InvalidValue`] at offset 0.
+impl From<ValueError> for Error {
+    fn from(error: ValueError) -> Self {
+        Error::new(ErrorKind::InvalidValue(error), 0)
+    }
+}
+
 /// The reason an [`Error`] was raised.
 #[non_exhaustive]
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -100,7 +107,8 @@ pub enum ErrorKind {
     /// Under DER, a field equal to its DEFAULT is encoded, without the tolerance.
     DefaultValueEncoded,
     /// Under DER, SET OF elements aren't in ascending order of their encodings, without the
-    /// tolerance; also raised when encoding through [`SetOfRef`](crate::SetOfRef).
+    /// tolerance; also raised when encoding a [`SetOf`](crate::SetOf) whose elements aren't in
+    /// that order.
     SetOfNotSorted,
     /// `tighten_rules` was given rules looser than the current ones.
     RulesLoosened,

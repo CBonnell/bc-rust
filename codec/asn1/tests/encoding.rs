@@ -24,6 +24,17 @@ fn encode_to_slice_checks_size_first_and_writes_nothing() {
 }
 
 #[test]
+fn value_errors_propagate_with_question_mark() {
+    fn build(bytes: &[u8]) -> Result<Int<'_>, Error> {
+        Ok(Int::new(bytes)?)
+    }
+    let e = build(&[0x00, 0x01]).unwrap_err();
+    assert_eq!(e.kind(), &ErrorKind::InvalidValue(ValueError::IntegerNotMinimal));
+    assert_eq!(e.offset(), 0);
+    assert_eq!(build(&[0x05]).unwrap().as_bytes(), [0x05]);
+}
+
+#[test]
 fn writer_reports_the_total_size_needed() {
     let mut buf = [0u8; 4];
     let mut w = Writer::new(&mut buf);
@@ -51,18 +62,34 @@ fn large_lengths_use_long_form() {
 #[test]
 fn sequences_and_collections_encode() {
     let ints = [1u8, 2, 3];
-    let seq = SequenceOfRef(&ints);
+    let seq = SequenceOf::from_slice(&ints);
     let mut buf = [0u8; 16];
     assert_eq!(
         encode_to_slice(&seq, &mut buf).unwrap(),
         &hex("30 09 02 01 01 02 01 02 02 01 03")[..]
     );
     let empty: [u8; 0] = [];
-    assert_eq!(encode_to_slice(&SequenceOfRef(&empty), &mut buf).unwrap(), &[0x30, 0x00]);
+    assert_eq!(encode_to_slice(&SequenceOf::from_slice(&empty), &mut buf).unwrap(), &[0x30, 0x00]);
     assert_eq!(
-        encode_to_slice(&SetOfRef(&ints), &mut buf).unwrap(),
+        encode_to_slice(&SetOf::from_slice(&ints), &mut buf).unwrap(),
         &hex("31 09 02 01 01 02 01 02 02 01 03")[..]
     );
+    // The deprecated slice wrappers still encode the same, for one release.
+    #[allow(deprecated)]
+    {
+        assert_eq!(
+            encode_to_slice(&SequenceOfRef(&ints), &mut buf).unwrap(),
+            &hex("30 09 02 01 01 02 01 02 02 01 03")[..]
+        );
+        assert_eq!(
+            encode_to_slice(&SetOfRef(&ints), &mut buf).unwrap(),
+            &hex("31 09 02 01 01 02 01 02 02 01 03")[..]
+        );
+        assert_eq!(
+            encode_to_slice(&SetOfRef(&[2u8, 1]), &mut buf).unwrap_err().kind(),
+            &ErrorKind::SetOfNotSorted
+        );
+    }
     // Option encodes nothing when absent.
     assert_eq!(None::<u8>.encoded_len().unwrap(), 0);
     assert_eq!(Some(5u8).encoded_len().unwrap(), 3);
@@ -89,6 +116,18 @@ fn heapless_vec_is_bounded() {
     assert_eq!((e.kind(), e.offset()), (&ErrorKind::CapacityExceeded, 8));
     let mut buf = [0u8; 16];
     assert_eq!(encode_to_slice(&ok, &mut buf).unwrap(), &bytes[..]);
+}
+
+#[cfg(feature = "heapless")]
+#[test]
+fn encode_to_heapless_is_bounded() {
+    let value = OctetString::new(&[1, 2, 3, 4]);
+    let owned = encode_to_heapless::<_, 6>(&value).unwrap();
+    assert_eq!(owned.as_slice(), &hex("04 04 01 02 03 04")[..]);
+    let e = encode_to_heapless::<_, 5>(&value).unwrap_err();
+    let mut short = [0u8; 5];
+    assert_eq!(e, encode_to_slice(&value, &mut short).unwrap_err());
+    assert_eq!(e.kind(), &ErrorKind::InsufficientSize { required: 6 });
 }
 
 fn stream(rules: Rules, steps: &[Step]) -> Result<Vec<u8>, Error> {
@@ -324,4 +363,41 @@ proptest! {
         used += encoder.end(&mut out[used..]).unwrap();
         prop_assert_eq!(&out[..used], &expected[..]);
     }
+}
+
+// --- Encoding conveniences ----------------------------------------------------------------
+
+#[test]
+fn identifier_of_and_write_header_of() {
+    assert_eq!(Identifier::of::<Int>(), id(Tag::INTEGER, false));
+    assert_eq!(Identifier::of::<SetOf<Int>>(), id(Tag::SET, true));
+    assert_eq!(Identifier::of::<Explicit<3, Int>>(), id(Tag::context(3), true));
+    let mut buf = [0u8; 2];
+    let mut w = Writer::new(&mut buf);
+    w.write_header_of::<SequenceOf<Int>>(0).unwrap();
+    assert_eq!(buf, [0x30, 0x00]);
+}
+
+#[test]
+fn named_bits_from_a_mask() {
+    let mut scratch = [0xEE; 8];
+    let mut der = |mask: u64| {
+        let bits = NamedBits::from_bits(mask, &mut scratch);
+        let mut out = [0u8; 16];
+        encode_to_slice(&bits, &mut out).unwrap().to_vec()
+    };
+    // keyCertSign (5) and cRLSign (6).
+    assert_eq!(der(1 << 5 | 1 << 6), hex("03 02 01 06"));
+    // digitalSignature only.
+    assert_eq!(der(1), hex("03 02 07 80"));
+    assert_eq!(der(0), hex("03 01 00"));
+    // decipherOnly (8) spills into a second octet.
+    assert_eq!(der(1 << 8 | 1), hex("03 03 07 80 80"));
+    assert_eq!(der(u64::MAX), hex("03 09 00 FF FF FF FF FF FF FF FF"));
+    assert_eq!(der(1 << 63), hex("03 09 00 00 00 00 00 00 00 00 01"));
+
+    let mut scratch = [0u8; 8];
+    let bits = NamedBits::from_bits(0b1010_0001, &mut scratch);
+    assert_eq!(bits.as_bit_string().ones().collect::<Vec<_>>(), [0, 5, 7]);
+    assert!(bits.is_set(7) && !bits.is_set(6) && !bits.is_set(8));
 }

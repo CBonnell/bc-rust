@@ -10,8 +10,8 @@ use crate::primitives::strings::{
 };
 use crate::primitives::validate_content;
 use crate::{
-    Class, ContentCodec, Deviations, Error, ErrorKind, Event, EventSource, GeneralizedTime, Rules,
-    Step, StepKind, Tag, UtcTime, ValueError,
+    Class, Config, ContentCodec, Deviations, Error, ErrorKind, Event, EventSource, GeneralizedTime,
+    Rules, Step, StepKind, Tag, Tokenizer, UtcTime, ValueError,
 };
 
 #[derive(Clone, Debug)]
@@ -574,5 +574,16 @@ impl<S: EventSource> EventSource for StringReassembler<S> {
 
     fn rules(&self) -> Rules {
         self.inner.rules()
+    }
+}
+
+/// The standard filter stack, built by [`Tokenizer::validating`].
+pub type ValidatingTokenizer<const DEPTH: usize = 32> =
+    StringReassembler<ContentValidator<Tokenizer<DEPTH>>>;
+
+impl<const DEPTH: usize> Tokenizer<DEPTH> {
+    /// A tokenizer wrapped in [`ContentValidator`] and then [`StringReassembler`].
+    pub fn validating(config: Config) -> ValidatingTokenizer<DEPTH> {
+        StringReassembler::new(ContentValidator::new(Tokenizer::new(config)))
     }
 }

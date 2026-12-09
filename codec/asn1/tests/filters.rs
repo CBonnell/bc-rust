@@ -3,10 +3,22 @@ mod common;
 use bouncycastle_asn1::*;
 use common::{Ev, hex, run};
 
-type Pipeline = StringReassembler<ContentValidator<Tokenizer<32>>>;
+type Pipeline = ValidatingTokenizer;
 
 fn pipeline(config: Config) -> Pipeline {
-    StringReassembler::new(ContentValidator::new(Tokenizer::<32>::new(config)))
+    Tokenizer::validating(config)
+}
+
+#[test]
+fn validating_stack_reassembles_under_ber_and_rejects_under_der() {
+    let data = hex("24 0C 04 04 01 23 45 67 04 04 89 AB CD EF");
+    let events = run(&mut Tokenizer::<8>::validating(Config::BER), &data, usize::MAX).unwrap();
+    assert_eq!(content_of(&events), hex("01 23 45 67 89 AB CD EF"));
+    let e = run(&mut Tokenizer::<8>::validating(Config::DER), &data, usize::MAX).unwrap_err();
+    assert_eq!((e.kind(), e.offset()), (&ErrorKind::ConstructedNotAllowed, 0));
+    // A non-minimal INTEGER is rejected.
+    let e = run(&mut Tokenizer::<8>::validating(Config::BER), &hex("02 02 00 01"), 1).unwrap_err();
+    assert_eq!(e.kind(), &ErrorKind::InvalidValue(ValueError::IntegerNotMinimal));
 }
 
 fn content_of(events: &[Ev]) -> Vec<u8> {
@@ -152,10 +164,7 @@ fn layman_guide_constructed_examples_reassemble() {
         ),
         // 5.21 UTF8String U+D55C U+AD6D U+C5B4, definite and indefinite.
         ("0C 09 ED 95 9C EA B5 AD EC 96 B4", "2C 0D 04 03 ED 95 9C 04 06 EA B5 AD EC 96 B4"),
-        (
-            "0C 09 ED 95 9C EA B5 AD EC 96 B4",
-            "2C 80 04 03 ED 95 9C 04 06 EA B5 AD EC 96 B4 00 00",
-        ),
+        ("0C 09 ED 95 9C EA B5 AD EC 96 B4", "2C 80 04 03 ED 95 9C 04 06 EA B5 AD EC 96 B4 00 00"),
         // Nested segment.
         ("0C 02 41 42", "2C 80 24 80 04 01 41 00 00 04 01 42 00 00"),
     ] {
@@ -243,9 +252,9 @@ fn times_are_copied_across_segments_and_decoded_at_the_end() {
         ValueError::InvalidTime,
         0,
     );
-    // Longer than the longest valid time is rejected as soon as it exceeds it.
+    // Rejected at the 14th content octet, one past the longest UTCTime.
     let long = "37 80 04 08 30 30 30 30 30 30 30 30 04 08 30 30 30 30 30 30 30 30 04 08 30 30 30 30 30 30 30 30 00 00";
-    invalid(long, Config::BER, ValueError::InvalidLength, 25);
+    invalid(long, Config::BER, ValueError::InvalidLength, 19);
     // The stack copies the segments of a nested definite-length constructed time.
     valid("37 13 04 04 39 31 30 35 24 0B 04 09 30 36 32 33 34 35 34 30 5A", Config::BER);
     assert_eq!(

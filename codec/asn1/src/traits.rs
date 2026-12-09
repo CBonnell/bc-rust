@@ -4,6 +4,51 @@ use crate::util::saturating_to_u64;
 use crate::{ContentCodec, Error, ErrorKind, Header, Identifier, Length, SliceReader, Tag, Writer};
 
 /// A type with one statically known tag.
+///
+/// # Implementing a type by hand
+///
+/// Implement `FixedTag`, [`DecodeValue`] and [`EncodeValue`] (or [`ContentCodec`] for a
+/// primitive); blanket impls provide the rest. A CHOICE implements [`Decode`], [`Encode`] and
+/// [`MatchTag`] instead.
+///
+/// ```
+/// use bouncycastle_asn1::codec::Header;
+/// use bouncycastle_asn1::*;
+///
+/// /// `Pair ::= SEQUENCE { number INTEGER, flag BOOLEAN }`
+/// #[derive(Debug, PartialEq)]
+/// struct Pair<'a> {
+///     number: Int<'a>,
+///     flag: bool,
+/// }
+///
+/// impl FixedTag for Pair<'_> {
+///     const TAG: Tag = Tag::SEQUENCE;
+///     const CONSTRUCTED: bool = true;
+/// }
+///
+/// impl<'a> DecodeValue<'a> for Pair<'a> {
+///     fn decode_value(_: &Header<'a>, contents: &mut SliceReader<'a>) -> Result<Self, Error> {
+///         Ok(Pair { number: contents.read()?, flag: contents.read()? })
+///     }
+/// }
+///
+/// impl EncodeValue for Pair<'_> {
+///     fn value_len(&self) -> Result<usize, Error> {
+///         Ok(self.number.encoded_len()? + self.flag.encoded_len()?)
+///     }
+///     fn encode_value(&self, w: &mut Writer<'_>) -> Result<(), Error> {
+///         self.number.encode(w)?;
+///         self.flag.encode(w)
+///     }
+/// }
+///
+/// let der = [0x30, 0x06, 0x02, 0x01, 0x05, 0x01, 0x01, 0xFF];
+/// let pair: Pair = decode_from_slice(&der, &Config::DER)?;
+/// assert_eq!(pair.number.as_bytes(), [5]);
+/// assert_eq!(encode_to_slice(&pair, &mut [0u8; 8])?, der);
+/// # Ok::<(), Error>(())
+/// ```
 pub trait FixedTag {
     /// The tag.
     const TAG: Tag;
@@ -34,7 +79,7 @@ pub trait Decode<'a>: Sized {
 /// Encodes a value's contents only.
 pub trait EncodeValue {
     /// The number of content octets.
-    fn value_len(&self) -> Result<u64, Error>;
+    fn value_len(&self) -> Result<usize, Error>;
     /// Writes the contents.
     fn encode_value(&self, w: &mut Writer<'_>) -> Result<(), Error>;
 }
@@ -42,7 +87,7 @@ pub trait EncodeValue {
 /// Encodes a whole TLV as DER.
 pub trait Encode {
     /// The total encoded length, header included.
-    fn encoded_len(&self) -> Result<u64, Error>;
+    fn encoded_len(&self) -> Result<usize, Error>;
     /// Writes the TLV.
     fn encode(&self, w: &mut Writer<'_>) -> Result<(), Error>;
 }
@@ -66,8 +111,8 @@ impl<'a, T: ContentCodec<'a>> DecodeValue<'a> for T {
 }
 
 impl<'a, T: ContentCodec<'a>> EncodeValue for T {
-    fn value_len(&self) -> Result<u64, Error> {
-        Ok(saturating_to_u64(self.content_len()))
+    fn value_len(&self) -> Result<usize, Error> {
+        Ok(self.content_len())
     }
 
     fn encode_value(&self, w: &mut Writer<'_>) -> Result<(), Error> {
@@ -94,17 +139,17 @@ impl<'a, T: FixedTag + DecodeValue<'a>> Decode<'a> for T {
 }
 
 impl<T: FixedTag + EncodeValue> Encode for T {
-    fn encoded_len(&self) -> Result<u64, Error> {
+    fn encoded_len(&self) -> Result<usize, Error> {
         let len = self.value_len()?;
         Ok(header_len(T::TAG, T::CONSTRUCTED, len).saturating_add(len))
     }
 
     fn encode(&self, w: &mut Writer<'_>) -> Result<(), Error> {
         let len = self.value_len()?;
-        w.write_header(Identifier { tag: T::TAG, constructed: T::CONSTRUCTED }, len)?;
+        w.write_header(Identifier::of::<T>(), saturating_to_u64(len))?;
         let start = w.position();
         self.encode_value(w)?;
-        if saturating_to_u64(w.position() - start) != len {
+        if w.position() - start != len {
             return Err(Error::new(ErrorKind::InvalidState, saturating_to_u64(w.position())));
         }
         Ok(())
@@ -112,13 +157,13 @@ impl<T: FixedTag + EncodeValue> Encode for T {
 }
 
 /// The length of the header of a TLV with the given tag, form and content length.
-pub fn header_len(tag: Tag, constructed: bool, content_len: u64) -> u64 {
+pub fn header_len(tag: Tag, constructed: bool, content_len: usize) -> usize {
     let id = Identifier { tag, constructed };
-    saturating_to_u64(id.encoded_len() + Length::Definite(content_len).encoded_len())
+    id.encoded_len() + Length::Definite(saturating_to_u64(content_len)).encoded_len()
 }
 
 impl<T: Encode> Encode for Option<T> {
-    fn encoded_len(&self) -> Result<u64, Error> {
+    fn encoded_len(&self) -> Result<usize, Error> {
         self.as_ref().map_or(Ok(0), Encode::encoded_len)
     }
 

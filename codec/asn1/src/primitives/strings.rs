@@ -164,15 +164,21 @@ ascii_string!(
 );
 ascii_string!(
     /// An IA5String.
-    Ia5String, Tag::IA5_STRING, |b| b < 0x80
+    Ia5String,
+    Tag::IA5_STRING,
+    |b| b < 0x80
 );
 ascii_string!(
     /// A VisibleString.
-    VisibleString, Tag::VISIBLE_STRING, |b| matches!(b, 0x20..=0x7E)
+    VisibleString,
+    Tag::VISIBLE_STRING,
+    |b| matches!(b, 0x20..=0x7E)
 );
 ascii_string!(
     /// A NumericString.
-    NumericString, Tag::NUMERIC_STRING, |b| b.is_ascii_digit() || b == b' '
+    NumericString,
+    Tag::NUMERIC_STRING,
+    |b| b.is_ascii_digit() || b == b' '
 );
 
 /// A TeletexString (T61String): opaque bytes with no interpretation. Its use is discouraged.

@@ -1,7 +1,8 @@
 //! Identifier octets.
 
+use crate::codec::base128;
 use crate::util::insufficient;
-use crate::{Config, Error, ErrorKind, Rules, base128};
+use crate::{Config, Error, ErrorKind, Rules};
 
 /// The class of a tag, in encoding order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -37,6 +38,35 @@ impl Class {
 
     const fn rank(self) -> u8 {
         self.bits() >> 6
+    }
+
+    /// The class's two-bit code (X.690 8.1.2.2), the `CLASS` parameter of
+    /// [`ExplicitTagged`](crate::ExplicitTagged) and [`ImplicitTagged`](crate::ImplicitTagged).
+    pub const fn code(self) -> u8 {
+        self.rank()
+    }
+
+    /// The class with two-bit `code`, or `None` for a code above 3.
+    pub const fn from_code(code: u8) -> Option<Class> {
+        match code {
+            0 => Some(Class::Universal),
+            1 => Some(Class::Application),
+            2 => Some(Class::ContextSpecific),
+            3 => Some(Class::Private),
+            _ => None,
+        }
+    }
+
+    /// The class for a tagging wrapper's `CLASS`; const-evaluated, so a bad code fails the build.
+    #[allow(clippy::panic)]
+    pub(crate) const fn tagging(code: u8) -> Class {
+        match Class::from_code(code) {
+            Some(Class::Universal) => {
+                panic!("universal tags belong to FixedTag impls, not tagging wrappers")
+            }
+            Some(class) => class,
+            None => panic!("a tag class code is 1 (application), 2 (context) or 3 (private)"),
+        }
     }
 }
 
@@ -134,6 +164,11 @@ pub struct Identifier {
 }
 
 impl Identifier {
+    /// The identifier of `T`'s encoding: its tag and form.
+    pub const fn of<T: crate::FixedTag>() -> Identifier {
+        Identifier { tag: T::TAG, constructed: T::CONSTRUCTED }
+    }
+
     /// Decodes identifier octets from the start of `input`, returning them and the number of
     /// bytes used. Error offsets are relative to `input`.
     ///

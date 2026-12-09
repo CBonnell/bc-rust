@@ -1,7 +1,7 @@
 //! Layer 6: encoding.
 
 use crate::util::{insufficient, saturating_to_u64};
-use crate::{Encode, Error, Identifier, Length};
+use crate::{Encode, Error, FixedTag, Identifier, Length};
 
 /// A forward writer into a caller-provided slice.
 ///
@@ -34,6 +34,15 @@ impl<'b> Writer<'b> {
         id.encode(id_out)?;
         length.encode(length_out)?;
         Ok(())
+    }
+
+    /// Writes the header of a `T` with `len` content bytes.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::InsufficientSize`](crate::ErrorKind::InsufficientSize).
+    pub fn write_header_of<T: FixedTag>(&mut self, len: usize) -> Result<(), Error> {
+        self.write_header(Identifier::of::<T>(), saturating_to_u64(len))
     }
 
     /// Writes `bytes`.
@@ -90,7 +99,6 @@ pub fn encode_to_slice<'b, T: Encode + ?Sized>(
     out: &'b mut [u8],
 ) -> Result<&'b [u8], Error> {
     let len = value.encoded_len()?;
-    let len = usize::try_from(len).map_err(|_| insufficient(usize::MAX, 0))?;
     let dst = out.get_mut(..len).ok_or_else(|| insufficient(len, 0))?;
     let mut writer = Writer::new(dst);
     value.encode(&mut writer)?;
@@ -99,4 +107,20 @@ pub fn encode_to_slice<'b, T: Encode + ?Sized>(
         return Err(Error::new(crate::ErrorKind::InvalidState, saturating_to_u64(written)));
     }
     Ok(&*dst)
+}
+
+/// Encodes `value` as DER into a new [`heapless::Vec`] of capacity `N`.
+///
+/// # Errors
+///
+/// As [`encode_to_slice`], with `N` as the slice length.
+#[cfg(feature = "heapless")]
+pub fn encode_to_heapless<T: Encode + ?Sized, const N: usize>(
+    value: &T,
+) -> Result<heapless::Vec<u8, N>, Error> {
+    let len = value.encoded_len()?;
+    let mut out = heapless::Vec::new();
+    out.resize(len, 0).map_err(|_| insufficient(len, 0))?;
+    encode_to_slice(value, &mut out)?;
+    Ok(out)
 }

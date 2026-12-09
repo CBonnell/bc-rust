@@ -6,11 +6,12 @@
 //! # Layers
 //!
 //! - **Foundations**: [`Error`], [`Config`], [`Rules`].
-//! - **Codecs** ([`base128`], [`Identifier`], [`Length`], [`Header`]): pure functions over
-//!   slices that every other layer shares.
-//! - **Tokenizer** ([`Tokenizer`], [`EventSource`]): a sans-io stream of
+//! - **Codecs** ([`codec`]: [`base128`], [`Identifier`], [`Length`], [`Header`]): pure
+//!   functions over slices that every other layer shares.
+//! - **Tokenizer** ([`stream`]: [`Tokenizer`], [`EventSource`]): a sans-io stream of
 //!   header/content/end events in constant memory.
-//! - **Filters** ([`ContentValidator`], [`StringReassembler`]): optional event transformers.
+//! - **Filters** ([`stream`]: [`ContentValidator`], [`StringReassembler`]): optional event
+//!   transformers; [`Tokenizer::validating`] builds the standard stack.
 //! - **Primitives** ([`Int`], [`Oid`], [`BitString`], …): one type per universal primitive.
 //! - **Typed decoding** ([`SliceReader`], [`Decode`], [`Encode`]): zero-copy decoding from a
 //!   complete buffer.
@@ -36,6 +37,26 @@
 //! # Ok::<(), bouncycastle_asn1::Error>(())
 //! ```
 //!
+//! The same with the derive, which the default `derive` feature provides:
+//!
+//! ```
+//! use bouncycastle_asn1::{Any, Asn1, Config, Oid, decode_from_slice, encode_to_slice, oid};
+//!
+//! #[derive(Asn1)]
+//! struct AlgorithmIdentifier<'a> {
+//!     algorithm: Oid<'a>,
+//!     parameters: Option<Any<'a>>,
+//! }
+//!
+//! let der = [
+//!     0x30, 0x0D, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B, 0x05, 0x00,
+//! ];
+//! let id: AlgorithmIdentifier = decode_from_slice(&der, &Config::DER)?;
+//! assert_eq!(id.algorithm, oid!("1.2.840.113549.1.1.11"));
+//! assert_eq!(encode_to_slice(&id, &mut [0u8; 15])?, der);
+//! # Ok::<(), bouncycastle_asn1::Error>(())
+//! ```
+//!
 //! # Security Considerations
 //!
 //! Strict DER is the default. Every limit ([`Config::with_max_value_len`],
@@ -54,6 +75,8 @@
 //! | `StringReassembler<ContentValidator<Tokenizer<32>>>` | 1 624 |
 //! | `StreamEncoder<32>` | 784 |
 //! | `SliceReader` | 72 |
+//! | `SequenceOf` / `SetOf` (either form) | 80 |
+//! | `Any` | 72 |
 //! | `Header` | 56 |
 //! | `Config` | 16 |
 //! | `Error` | 24 |
@@ -64,8 +87,9 @@
 //!
 //! # Features
 //!
-//! `alloc` adds `Vec`-backed conveniences, `heapless` adds bounded collections, `ber-time`
-//! enables the full BER time grammar, and `derive` re-exports the derive macros.
+//! `derive` (default) re-exports the `#[derive(Asn1)]` and `oid!` macros. `alloc` adds
+//! `Vec`-backed conveniences and `heapless` adds bounded collections and `encode_to_heapless`;
+//! encoding needs neither.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -92,37 +116,49 @@ mod types;
 mod util;
 mod writer;
 
-pub mod base128;
+pub mod codec;
 
-pub use collections::{
-    SequenceOf, SequenceOfIter, SequenceOfRef, SetOf, SetOfIter, SetOfRef, sort_der_set_of,
-};
+/// Constant-memory decoding and encoding of input of any size.
+pub mod stream {
+    pub use crate::filters::{ContentValidator, StringReassembler, ValidatingTokenizer};
+    pub use crate::stream_encoder::StreamEncoder;
+    pub use crate::tokenizer::{Event, EventSource, Step, StepKind, Tokenizer};
+}
+
+pub use collections::{SequenceOf, SequenceOfIter, SetOf, SetOfIter, sort_der_set_of};
+#[allow(deprecated)]
+pub use collections::{SequenceOfRef, SetOfRef};
 pub use config::{Config, Deviations, Rules, Tolerance, Tolerances, ValueCount};
 pub use constraint::{
     AlphabetConstrainable, IntervalSet, MAX_INTERVALS, RangeConstrainable, SizeConstrainable,
     check_alphabet, check_range, check_size,
 };
 pub use error::{Error, ErrorKind, ValueError};
-pub use filters::{ContentValidator, StringReassembler};
-pub use header::{Header, HeaderParse};
-pub use identifier::{Class, Identifier, Tag};
-pub use length::Length;
+pub use identifier::{Class, Tag};
 pub use primitives::{
     Arcs, BitString, BmpString, ContentCodec, Enumerated, GeneralizedTime, Ia5String, Int,
     NamedBits, Null, NumericString, OctetString, Oid, PrintableString, RelOid, TeletexString,
     UniversalString, UtcTime, Utf8String, VisibleString, days_in_month,
 };
-pub use reader::SliceReader;
-pub use stream_encoder::StreamEncoder;
-pub use tokenizer::{Event, EventSource, Step, StepKind, Tokenizer};
+pub use reader::{SliceReader, decode_from_slice};
 pub use traits::{Decode, DecodeValue, Encode, EncodeValue, FixedTag, MatchTag, header_len};
 pub use types::{
-    Any, Containing, DefinedBySet, Explicit, Implicit, SetOrder, StaticTags, TagList, Unknown,
-    UnknownIter, WithRaw,
+    Any, Containing, DefinedBySet, Explicit, ExplicitTagged, Implicit, ImplicitTagged, SetOrder,
+    StaticTags, TagList, Unknown, UnknownIter, WithRaw,
 };
 pub use writer::{Writer, encode_to_slice};
 
-pub use base128::Base128Int;
+#[cfg(feature = "heapless")]
+pub use writer::encode_to_heapless;
+
+// The paths before the `codec` and `stream` modules existed, kept for one release.
+#[doc(hidden)]
+pub use codec::{Base128Int, Header, HeaderParse, Identifier, Length, base128};
+#[doc(hidden)]
+pub use stream::{
+    ContentValidator, Event, EventSource, Step, StepKind, StreamEncoder, StringReassembler,
+    Tokenizer, ValidatingTokenizer,
+};
 
 #[cfg(feature = "derive")]
 pub use bouncycastle_asn1_derive::{Asn1, oid};

@@ -10,7 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 arbitrary = { version = "1", features = ["derive"] }
-bouncycastle-asn1 = { path = "..", features = ["ber-time", "alloc"] }
+bouncycastle-asn1 = { path = "..", features = ["alloc"] }
 bouncycastle-asn1-derive = { path = "../../asn1-derive" }
 der = { version = "0.7", features = ["alloc"] }
 
@@ -54,13 +54,6 @@ bench = false
 [[bin]]
 name = "der_roundtrip"
 path = "fuzz_targets/der_roundtrip.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "ber_time"
-path = "fuzz_targets/ber_time.rs"
 test = false
 doc = false
 bench = false

@@ -4,7 +4,7 @@ use bouncycastle_asn1::*;
 use common::{h, hex, leak};
 use proptest::prelude::*;
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Atv<'a> {
     oid: Oid<'a>,
     value: Any<'a>,
@@ -22,7 +22,7 @@ impl<'a> DecodeValue<'a> for Atv<'a> {
 }
 
 impl EncodeValue for Atv<'_> {
-    fn value_len(&self) -> Result<u64, Error> {
+    fn value_len(&self) -> Result<usize, Error> {
         Ok(self.oid.encoded_len()? + self.value.encoded_len()?)
     }
     fn encode_value(&self, w: &mut Writer<'_>) -> Result<(), Error> {
@@ -52,7 +52,7 @@ fn dec<'a, T: Decode<'a>>(bytes: &'a [u8], config: &Config) -> Result<T, Error> 
 }
 
 fn enc<T: Encode>(v: &T) -> Vec<u8> {
-    let mut buf = vec![0u8; usize::try_from(v.encoded_len().unwrap()).unwrap()];
+    let mut buf = vec![0u8; v.encoded_len().unwrap()];
     encode_to_slice(v, &mut buf).unwrap().to_vec()
 }
 
@@ -145,11 +145,11 @@ fn sort_and_encode_set_of() {
     let mut scratch = [0u8; 8];
     sort_der_set_of(&mut items, &mut scratch).unwrap();
     assert_eq!(items, [a.clone(), c.clone(), b.clone()]);
-    assert_eq!(enc(&SetOfRef(&items)), hex("31 0A 02 01 05 02 01 7F 02 02 01 00"));
+    assert_eq!(enc(&SetOf::from_slice(&items)), hex("31 0A 02 01 05 02 01 7F 02 02 01 00"));
     let unsorted = [b, a, c];
     let mut buf = [0u8; 16];
     assert_eq!(
-        encode_to_slice(&SetOfRef(&unsorted), &mut buf).unwrap_err().kind(),
+        encode_to_slice(&SetOf::from_slice(&unsorted), &mut buf).unwrap_err().kind(),
         &ErrorKind::SetOfNotSorted
     );
     let mut tiny = [0u8; 5];
@@ -524,4 +524,79 @@ proptest! {
             let _ = r.read_unknown();
         }
     }
+}
+
+// --- One-call decoding --------------------------------------------------------------------
+
+#[test]
+fn decode_from_slice_reads_exactly_one_value() {
+    let five: Int = decode_from_slice(h("02 01 05"), &Config::DER).unwrap();
+    assert_eq!(five.as_bytes(), [5]);
+    let e = decode_from_slice::<Int>(h("02 01 05 00"), &Config::DER).unwrap_err();
+    assert_eq!((e.kind(), e.offset()), (&ErrorKind::TrailingData, 3));
+    let e = decode_from_slice::<Int>(h("02 02 05"), &Config::DER).unwrap_err();
+    assert_eq!(e.kind(), &ErrorKind::Truncated);
+}
+
+#[test]
+fn any_decode_as_reads_the_whole_tlv_at_absolute_offsets() {
+    // AttributeTypeAndValue { id-at-countryName, PrintableString "US" }
+    let atv: Atv = decode_from_slice(h("30 09 06 03 55 04 06 13 02 55 53"), &Config::DER).unwrap();
+    let s: PrintableString = atv.value.decode_as(&Config::DER).unwrap();
+    assert_eq!(s.as_str(), "US");
+    // The Any starts at offset 7; asking for the wrong type reports its tag there.
+    let e = atv.value.decode_as::<Int>(&Config::DER).unwrap_err();
+    assert_eq!(
+        (e.kind(), e.offset()),
+        (
+            &ErrorKind::UnexpectedTag {
+                expected: Some(Tag::INTEGER),
+                found: Tag::PRINTABLE_STRING
+            },
+            7
+        )
+    );
+    // A non-minimal INTEGER inside the Any is reported at its content offset, 9.
+    let atv: Atv = decode_from_slice(h("30 09 06 03 55 04 06 02 02 00 01"), &Config::BER).unwrap();
+    let e = atv.value.decode_as::<Int>(&Config::DER).unwrap_err();
+    assert_eq!(
+        (e.kind(), e.offset()),
+        (&ErrorKind::InvalidValue(ValueError::IntegerNotMinimal), 9)
+    );
+}
+
+// --- Module grouping ----------------------------------------------------------------------
+
+#[test]
+fn codec_and_stream_modules_and_the_old_root_paths() {
+    use bouncycastle_asn1::codec::{Base128Int, Header, HeaderParse, Identifier, Length, base128};
+    use bouncycastle_asn1::stream::{
+        ContentValidator, Event, EventSource, Step, StepKind, StreamEncoder, StringReassembler,
+        Tokenizer, ValidatingTokenizer,
+    };
+    // The hidden root paths name the same items.
+    fn same<T>(_: Option<T>, _: Option<T>) {}
+    same::<Header<'static>>(None, None::<bouncycastle_asn1::Header<'static>>);
+    same::<HeaderParse<'static>>(None, None::<bouncycastle_asn1::HeaderParse<'static>>);
+    same::<Identifier>(None, None::<bouncycastle_asn1::Identifier>);
+    same::<Length>(None, None::<bouncycastle_asn1::Length>);
+    same::<Tokenizer>(None, None::<bouncycastle_asn1::Tokenizer>);
+    same::<ValidatingTokenizer>(None, None::<bouncycastle_asn1::ValidatingTokenizer>);
+    same::<StreamEncoder>(None, None::<bouncycastle_asn1::StreamEncoder>);
+    same::<ContentValidator<Tokenizer>>(
+        None,
+        None::<bouncycastle_asn1::ContentValidator<Tokenizer>>,
+    );
+    same::<StringReassembler<Tokenizer>>(
+        None,
+        None::<bouncycastle_asn1::StringReassembler<Tokenizer>>,
+    );
+    same::<Event<'static>>(None, None::<bouncycastle_asn1::Event<'static>>);
+    same::<Step<'static>>(None, None::<bouncycastle_asn1::Step<'static>>);
+    same::<StepKind<'static>>(None, None::<bouncycastle_asn1::StepKind<'static>>);
+    fn source<S: EventSource>() {}
+    source::<Tokenizer>();
+    fn base<T: Base128Int>() {}
+    base::<u32>();
+    assert_eq!(base128::encoded_len(300u32), bouncycastle_asn1::base128::encoded_len(300u32));
 }

@@ -17,20 +17,12 @@ struct Alt<'v> {
 impl Alt<'_> {
     fn wire(&self) -> TokenStream {
         let ty = &self.ty;
-        match &self.tagging {
-            Tagging::None => quote!(#ty),
-            Tagging::Explicit(n) => quote!(::bouncycastle_asn1::Explicit<#n, #ty>),
-            Tagging::Implicit(n) => quote!(::bouncycastle_asn1::Implicit<#n, #ty>),
-        }
+        self.tagging.wire(&quote!(#ty))
     }
 
     fn static_wire(&self) -> TokenStream {
         let ty = crate::fields::erase_lifetimes(&self.ty);
-        match &self.tagging {
-            Tagging::None => quote!(#ty),
-            Tagging::Explicit(n) => quote!(::bouncycastle_asn1::Explicit<#n, #ty>),
-            Tagging::Implicit(n) => quote!(::bouncycastle_asn1::Implicit<#n, #ty>),
-        }
+        self.tagging.wire(&quote!(#ty))
     }
 
     fn unwrap(&self, w: TokenStream) -> TokenStream {
@@ -53,6 +45,12 @@ pub fn expand(
             "`set` and `transparent` apply to structs",
         ));
     }
+    if let Some((span, _)) = &attrs.tolerate {
+        return Err(syn::Error::new(
+            *span,
+            "`tolerate` applies to SEQUENCE and SET structs, not to a CHOICE",
+        ));
+    }
     let mut alts = Vec::new();
     for variant in &data.variants {
         let Fields::Unnamed(fields) = &variant.fields else {
@@ -73,6 +71,12 @@ pub fn expand(
             && variant.ident == "Unknown"
             && attrs::last_segment_is(&field.ty, "Any");
         alts.push(Alt { variant, ty: field.ty.clone(), tagging: field_attrs.tagging, unknown });
+    }
+    if attrs.extensible && !alts.iter().any(|a| a.unknown) {
+        return Err(syn::Error::new_spanned(
+            &input.ident,
+            "an extensible CHOICE needs an `Unknown(Any<'a>)` variant",
+        ));
     }
     let name = &input.ident;
     let decode_gen = Gen::decode(input);
@@ -175,7 +179,7 @@ pub fn expand(
         }
 
         impl #plain_impl #lib::Encode for #name #plain_ty #plain_where {
-            fn encoded_len(&self) -> ::core::result::Result<u64, #lib::Error> {
+            fn encoded_len(&self) -> ::core::result::Result<usize, #lib::Error> {
                 match self { #( #len_arms )* }
             }
 
@@ -188,12 +192,10 @@ pub fn expand(
 
 fn encode_call(a: &Alt, length: bool) -> TokenStream {
     let lib = library();
-    match (&a.tagging, length) {
-        (Tagging::None, true) => quote!(#lib::Encode::encoded_len(__asn1_v)),
-        (Tagging::None, false) => quote!(#lib::Encode::encode(__asn1_v, w)),
-        (Tagging::Explicit(n), true) => quote!(#lib::Explicit::<#n, _>::encoded_len_of(__asn1_v)),
-        (Tagging::Explicit(n), false) => quote!(#lib::Explicit::<#n, _>::encode_of(__asn1_v, w)),
-        (Tagging::Implicit(n), true) => quote!(#lib::Implicit::<#n, _>::encoded_len_of(__asn1_v)),
-        (Tagging::Implicit(n), false) => quote!(#lib::Implicit::<#n, _>::encode_of(__asn1_v, w)),
+    match (a.tagging.wrapper(&quote!(_)), length) {
+        (None, true) => quote!(#lib::Encode::encoded_len(__asn1_v)),
+        (None, false) => quote!(#lib::Encode::encode(__asn1_v, w)),
+        (Some(wrapper), true) => quote!(<#wrapper>::encoded_len_of(__asn1_v)),
+        (Some(wrapper), false) => quote!(<#wrapper>::encode_of(__asn1_v, w)),
     }
 }

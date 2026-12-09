@@ -172,6 +172,9 @@ pub struct Deviations {
 }
 
 impl Deviations {
+    /// No tolerance used.
+    pub(crate) const NONE: Deviations = Deviations { bits: 0 };
+
     /// Whether `tolerance` was used.
     pub const fn contains(&self, tolerance: Tolerance) -> bool {
         self.bits & tolerance.bit() != 0
