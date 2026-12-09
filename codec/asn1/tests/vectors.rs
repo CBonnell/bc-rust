@@ -258,7 +258,9 @@ fn check_utc(hx: &str, expected: Option<(u16, u8, u8, u8, u8, u8)>) {
     let bytes = hex(hx);
     for config in [Config::BER, Config::DER] {
         match (dec::<UtcTime>(&bytes, &config), expected) {
-            (Ok(t), Some(e)) => assert_eq!((t.year, t.month, t.day, t.hour, t.minute, t.second), e),
+            (Ok(t), Some(e)) => {
+                assert_eq!((t.year(), t.month(), t.day(), t.hour(), t.minute(), t.second()), e)
+            }
             (Err(e), None) => {
                 assert_eq!(e.kind(), &ErrorKind::InvalidValue(ValueError::InvalidTime))
             }
@@ -273,10 +275,13 @@ fn check_utc(hx: &str, expected: Option<(u16, u8, u8, u8, u8, u8)>) {
 #[test]
 fn times() {
     let t = both::<UtcTime>(h("17 0D 39 31 30 35 30 36 32 33 34 35 34 30 5A"));
-    assert_eq!((t.year, t.month, t.day, t.hour, t.minute, t.second), (1991, 5, 6, 23, 45, 40));
+    assert_eq!(
+        (t.year(), t.month(), t.day(), t.hour(), t.minute(), t.second()),
+        (1991, 5, 6, 23, 45, 40)
+    );
     let g = both::<GeneralizedTime>(h("18 0F 39 39 39 39 31 32 33 31 32 33 35 39 35 39 5A"));
     assert_eq!(
-        (g.year, g.month, g.day, g.hour, g.minute, g.second, g.nanos),
+        (g.year(), g.month(), g.day(), g.hour(), g.minute(), g.second(), g.nanos()),
         (9999, 12, 31, 23, 59, 59, 0)
     );
     // Years and day ranges.
@@ -310,12 +315,12 @@ fn times() {
     // Fractions in DER: no trailing zeros, at most nine digits.
     let frac =
         both::<GeneralizedTime>(h("18 12 32 30 32 30 30 31 30 31 30 30 30 30 30 30 2E 35 31 5A"));
-    assert_eq!(frac.nanos, 510_000_000);
+    assert_eq!(frac.nanos(), 510_000_000);
     let bytes = hex("18 12 32 30 32 30 30 31 30 31 30 30 30 30 30 30 2E 35 30 5A");
     assert!(dec::<GeneralizedTime>(&bytes, &Config::DER).is_err());
     let nine =
         hex("18 19 32 30 32 30 30 31 30 31 30 30 30 30 30 30 2E 31 32 33 34 35 36 37 38 39 5A");
-    assert_eq!(both::<GeneralizedTime>(&nine).nanos, 123_456_789);
+    assert_eq!(both::<GeneralizedTime>(&nine).nanos(), 123_456_789);
     let ten =
         hex("18 1A 32 30 32 30 30 31 30 31 30 30 30 30 30 30 2E 31 32 33 34 35 36 37 38 39 31 5A");
     for config in [Config::BER, Config::DER] {
@@ -336,7 +341,10 @@ fn time_constructors_check_the_calendar() {
     let g = GeneralizedTime::new(9999, 12, 31, 23, 59, 59, 0).unwrap();
     assert_eq!(enc(&g), hex("18 0F 39 39 39 39 31 32 33 31 32 33 35 39 35 39 5A"));
     assert_eq!(dec::<GeneralizedTime>(&enc(&g), &Config::DER).unwrap(), g);
-    assert_eq!(GeneralizedTime::new(2020, 1, 1, 0, 0, 0, 510_000_000).unwrap().nanos, 510_000_000);
+    assert_eq!(
+        GeneralizedTime::new(2020, 1, 1, 0, 0, 0, 510_000_000).unwrap().nanos(),
+        510_000_000
+    );
 
     assert_eq!(UtcTime::new(1991, 5, 6, 24, 0, 0), Err(ValueError::InvalidTime));
     assert_eq!(UtcTime::new(1991, 4, 31, 0, 0, 0), Err(ValueError::InvalidTime));
@@ -351,6 +359,24 @@ fn time_constructors_check_the_calendar() {
         GeneralizedTime::new(2020, 1, 1, 0, 0, 0, 1_000_000_000),
         Err(ValueError::InvalidTime)
     );
+}
+
+/// `encoded_len` is the length `encode_to_slice` writes, for every fraction length. (Before
+/// the fields were private, a value with an invalid field reported `Ok(2)` here and then
+/// failed to encode.)
+#[test]
+fn time_encoded_len_matches_encoding() {
+    let t = UtcTime::new(1991, 5, 6, 23, 45, 40).unwrap();
+    assert_eq!(t.encoded_len().unwrap(), 15);
+    assert_eq!(enc(&t).len(), 15);
+    for (nanos, content_len) in
+        [(0, 15), (500_000_000, 17), (510_000_000, 18), (123_456_789, 25), (1, 25), (100, 23)]
+    {
+        let g = GeneralizedTime::new(2020, 1, 1, 0, 0, 0, nanos).unwrap();
+        assert_eq!(g.encoded_len().unwrap(), 2 + content_len, "nanos {nanos}");
+        let mut big = [0u8; 64];
+        assert_eq!(encode_to_slice(&g, &mut big).unwrap().len(), 2 + content_len, "nanos {nanos}");
+    }
 }
 
 #[test]
@@ -393,15 +419,15 @@ fn constructed_times_decode_by_copying_segments() {
     // UTCTime 910506234540Z split over two OCTET STRING segments.
     let bytes = hex("37 80 04 04 39 31 30 35 04 09 30 36 32 33 34 35 34 30 5A 00 00");
     let t = dec::<UtcTime>(&bytes, &Config::BER).unwrap();
-    assert_eq!((t.year, t.month, t.second), (1991, 5, 40));
+    assert_eq!((t.year(), t.month(), t.second()), (1991, 5, 40));
     assert_eq!(
         dec::<UtcTime>(&bytes, &Config::DER).unwrap_err().kind(),
         &ErrorKind::ConstructedNotAllowed
     );
     let nested = hex("37 80 04 04 39 31 30 35 24 80 04 09 30 36 32 33 34 35 34 30 5A 00 00 00 00");
-    assert_eq!(dec::<UtcTime>(&nested, &Config::BER).unwrap().second, 40);
+    assert_eq!(dec::<UtcTime>(&nested, &Config::BER).unwrap().second(), 40);
     let implicit = hex("A0 80 04 04 39 31 30 35 04 09 30 36 32 33 34 35 34 30 5A 00 00");
-    assert_eq!(dec::<Implicit<0, UtcTime>>(&implicit, &Config::BER).unwrap().0.second, 40);
+    assert_eq!(dec::<Implicit<0, UtcTime>>(&implicit, &Config::BER).unwrap().0.second(), 40);
     let wrong = |found| ErrorKind::UnexpectedTag { expected: Some(Tag::OCTET_STRING), found };
     let repeated = hex("37 80 17 04 39 31 30 35 17 09 30 36 32 33 34 35 34 30 5A 00 00");
     assert_eq!(dec::<UtcTime>(&repeated, &Config::BER).unwrap_err().kind(), &wrong(Tag::UTC_TIME));

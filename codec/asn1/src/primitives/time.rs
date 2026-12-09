@@ -75,27 +75,39 @@ impl<'x> Cursor<'x> {
     }
 }
 
+/// The capacity of [`Render`]'s buffer.
+const RENDER_CAP: usize = 32;
+
+// Every rendering fits the buffer: the longest is each type's `MAX_COPY_LEN`. This is what
+// lets `Render::push` be infallible.
+const _: () = assert!(
+    <UtcTime as ContentCodec<'static>>::MAX_COPY_LEN <= RENDER_CAP
+        && <GeneralizedTime as ContentCodec<'static>>::MAX_COPY_LEN <= RENDER_CAP
+);
+
 struct Render {
-    buf: [u8; 32],
+    buf: [u8; RENDER_CAP],
     len: usize,
 }
 
 impl Render {
     fn new() -> Self {
-        Render { buf: [0; 32], len: 0 }
+        Render { buf: [0; RENDER_CAP], len: 0 }
     }
 
-    fn push(&mut self, b: u8) -> Result<(), ValueError> {
-        *self.buf.get_mut(self.len).ok_or(ValueError::InvalidTime)? = b;
-        self.len += 1;
-        Ok(())
-    }
-
-    fn digits(&mut self, value: u32, n: u32) -> Result<(), ValueError> {
-        for i in (0..n).rev() {
-            self.push(b'0' + (value / 10u32.pow(i) % 10) as u8)?;
+    /// Appends `b`. The const assertion above shows no rendering reaches the end of the
+    /// buffer, so the out-of-range branch is never taken.
+    fn push(&mut self, b: u8) {
+        if let Some(slot) = self.buf.get_mut(self.len) {
+            *slot = b;
+            self.len += 1;
         }
-        Ok(())
+    }
+
+    fn digits(&mut self, value: u32, n: u32) {
+        for i in (0..n).rev() {
+            self.push(b'0' + (value / 10u32.pow(i) % 10) as u8);
+        }
     }
 
     fn bytes(&self) -> &[u8] {
@@ -112,23 +124,51 @@ impl Render {
 ///
 /// Decoding checks the month, the day against the month's length (using the four-digit year,
 /// so `000229` is valid and `970229` is not), hour 0–23, minute 0–59 and second 0–59.
+///
+/// The fields are private so that every value is valid: one comes only from [`UtcTime::new`]
+/// or from decoding, and both check the fields. That keeps `encoded_len` exact and encoding
+/// infallible apart from the output buffer.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct UtcTime {
-    /// The four-digit year, 1950 through 2049.
-    pub year: u16,
-    /// The month, 1–12.
-    pub month: u8,
-    /// The day of the month.
-    pub day: u8,
-    /// The hour, 0–23.
-    pub hour: u8,
-    /// The minute, 0–59.
-    pub minute: u8,
-    /// The second, 0–59.
-    pub second: u8,
+    year: u16,
+    month: u8,
+    day: u8,
+    hour: u8,
+    minute: u8,
+    second: u8,
 }
 
 impl UtcTime {
+    /// The four-digit year, 1950 through 2049.
+    pub const fn year(&self) -> u16 {
+        self.year
+    }
+
+    /// The month, 1–12.
+    pub const fn month(&self) -> u8 {
+        self.month
+    }
+
+    /// The day of the month.
+    pub const fn day(&self) -> u8 {
+        self.day
+    }
+
+    /// The hour, 0–23.
+    pub const fn hour(&self) -> u8 {
+        self.hour
+    }
+
+    /// The minute, 0–59.
+    pub const fn minute(&self) -> u8 {
+        self.minute
+    }
+
+    /// The second, 0–59.
+    pub const fn second(&self) -> u8 {
+        self.second
+    }
+
     /// A UTCTime from calendar fields.
     ///
     /// # Errors
@@ -169,18 +209,16 @@ impl UtcTime {
         Ok(UtcTime { year, month, day, hour, minute, second })
     }
 
-    fn render(&self) -> Result<Render, ValueError> {
-        check_fields(self.year, self.month, self.day, self.hour, self.minute, self.second)?;
-        if !(1950..=2049).contains(&self.year) {
-            return Err(ValueError::InvalidTime);
-        }
+    /// `YYMMDDHHMMSSZ`. The fields were checked when the value was made, so there is nothing
+    /// to check here.
+    fn render(&self) -> Render {
         let mut r = Render::new();
-        r.digits(u32::from(self.year % 100), 2)?;
+        r.digits(u32::from(self.year % 100), 2);
         for v in [self.month, self.day, self.hour, self.minute, self.second] {
-            r.digits(u32::from(v), 2)?;
+            r.digits(u32::from(v), 2);
         }
-        r.push(b'Z')?;
-        Ok(r)
+        r.push(b'Z');
+        r
     }
 }
 
@@ -199,11 +237,11 @@ impl<'a> ContentCodec<'a> for UtcTime {
     }
 
     fn content_len(&self) -> usize {
-        self.render().map_or(0, |r| r.len)
+        self.render().len
     }
 
     fn encode_content(&self, out: &mut [u8]) -> Result<usize, Error> {
-        self.render().map_err(|e| Error::value(e, 0))?.write_to(out)
+        self.render().write_to(out)
     }
 }
 
@@ -211,26 +249,57 @@ impl<'a> ContentCodec<'a> for UtcTime {
 ///
 /// The day check uses the Gregorian leap-year rule for every year from 0000 to 9999. More
 /// than nine fraction digits is invalid.
+///
+/// The fields are private for the same reason as [`UtcTime`]'s: every value comes from
+/// [`GeneralizedTime::new`] or from decoding, both of which check them.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct GeneralizedTime {
-    /// The four-digit year.
-    pub year: u16,
-    /// The month, 1–12.
-    pub month: u8,
-    /// The day of the month.
-    pub day: u8,
-    /// The hour, 0–23.
-    pub hour: u8,
-    /// The minute, 0–59.
-    pub minute: u8,
-    /// The second, 0–59.
-    pub second: u8,
-    /// The fraction of a second in nanoseconds.
-    pub nanos: u32,
+    year: u16,
+    month: u8,
+    day: u8,
+    hour: u8,
+    minute: u8,
+    second: u8,
+    nanos: u32,
 }
 
 impl GeneralizedTime {
-    /// A UTCTime from calendar fields.and nanoseconds.
+    /// The four-digit year, 0 through 9999.
+    pub const fn year(&self) -> u16 {
+        self.year
+    }
+
+    /// The month, 1–12.
+    pub const fn month(&self) -> u8 {
+        self.month
+    }
+
+    /// The day of the month.
+    pub const fn day(&self) -> u8 {
+        self.day
+    }
+
+    /// The hour, 0–23.
+    pub const fn hour(&self) -> u8 {
+        self.hour
+    }
+
+    /// The minute, 0–59.
+    pub const fn minute(&self) -> u8 {
+        self.minute
+    }
+
+    /// The second, 0–59.
+    pub const fn second(&self) -> u8 {
+        self.second
+    }
+
+    /// The fraction of a second in nanoseconds, 0 through 999 999 999.
+    pub const fn nanos(&self) -> u32 {
+        self.nanos
+    }
+
+    /// A GeneralizedTime from calendar fields and nanoseconds.
     ///
     /// # Errors
     ///
@@ -285,28 +354,26 @@ impl GeneralizedTime {
         Ok(GeneralizedTime { year, month, day, hour, minute, second, nanos })
     }
 
-    fn render(&self) -> Result<Render, ValueError> {
-        check_fields(self.year, self.month, self.day, self.hour, self.minute, self.second)?;
-        if self.nanos > 999_999_999 {
-            return Err(ValueError::InvalidTime);
-        }
+    /// `YYYYMMDDHHMMSS[.f]Z`, the fraction without trailing zeros (X.690 §11.7.3). The fields
+    /// were checked when the value was made, so there is nothing to check here.
+    fn render(&self) -> Render {
         let mut r = Render::new();
-        r.digits(u32::from(self.year), 4)?;
+        r.digits(u32::from(self.year), 4);
         for v in [self.month, self.day, self.hour, self.minute, self.second] {
-            r.digits(u32::from(v), 2)?;
+            r.digits(u32::from(v), 2);
         }
         if self.nanos != 0 {
-            r.push(b'.')?;
+            r.push(b'.');
             let mut shown = 9;
             let mut n = self.nanos;
             while n.is_multiple_of(10) {
                 n /= 10;
                 shown -= 1;
             }
-            r.digits(n, shown)?;
+            r.digits(n, shown);
         }
-        r.push(b'Z')?;
-        Ok(r)
+        r.push(b'Z');
+        r
     }
 }
 
@@ -325,10 +392,10 @@ impl<'a> ContentCodec<'a> for GeneralizedTime {
     }
 
     fn content_len(&self) -> usize {
-        self.render().map_or(0, |r| r.len)
+        self.render().len
     }
 
     fn encode_content(&self, out: &mut [u8]) -> Result<usize, Error> {
-        self.render().map_err(|e| Error::value(e, 0))?.write_to(out)
+        self.render().write_to(out)
     }
 }
