@@ -94,6 +94,17 @@ macro_rules! lazy_collection {
             const CONSTRUCTED: bool = true;
         }
 
+        /// Two collections are equal when their encoded contents are byte for byte equal.
+        /// Under DER that is exactly value equality; under BER, where one value has several
+        /// encodings, two equal values may compare unequal, never the reverse.
+        impl<T> PartialEq for $name<'_, T> {
+            fn eq(&self, other: &Self) -> bool {
+                self.reader.remaining() == other.reader.remaining()
+            }
+        }
+
+        impl<T> Eq for $name<'_, T> {}
+
         impl<T> SizeConstrainable for $name<'_, T> {
             fn constraint_size(&self) -> u64 {
                 saturating_to_u64(self.len)

@@ -244,6 +244,11 @@ impl<'a> SliceReader<'a> {
         self.offset
     }
 
+    /// The unread input.
+    pub(crate) fn remaining(&self) -> &'a [u8] {
+        self.rest
+    }
+
     /// Whether the input is exhausted.
     pub fn is_empty(&self) -> bool {
         self.rest.is_empty() && !self.short

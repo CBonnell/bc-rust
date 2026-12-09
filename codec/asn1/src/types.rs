@@ -247,6 +247,17 @@ impl<'a> Unknown<'a> {
     }
 }
 
+/// Two values are equal when the encodings of their components are byte for byte equal.
+/// Under DER that is exactly value equality; under BER, where one value has several
+/// encodings, two equal values may compare unequal, never the reverse.
+impl PartialEq for Unknown<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.reader.remaining() == other.reader.remaining()
+    }
+}
+
+impl Eq for Unknown<'_> {}
+
 impl<'a> IntoIterator for &Unknown<'a> {
     type Item = Result<Any<'a>, Error>;
     type IntoIter = UnknownIter<'a>;

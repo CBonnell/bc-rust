@@ -24,17 +24,18 @@ fn kind<T: std::fmt::Debug>(r: Result<T, Error>) -> (ErrorKind, u64) {
 
 // --- Name ---------------------------------------------------------------------------------
 
-#[derive(Asn1, Debug, PartialEq)]
+#[derive(Asn1, Debug, PartialEq, Eq)]
 struct AttributeTypeAndValue<'a> {
     oid: Oid<'a>,
     value: Any<'a>,
 }
 
-#[derive(Asn1, Debug)]
+// `PartialEq` and `Eq` derive through the collections (review R4).
+#[derive(Asn1, Debug, PartialEq, Eq)]
 #[asn1(transparent)]
 struct RelativeDistinguishedName<'a>(SetOf<'a, AttributeTypeAndValue<'a>>);
 
-#[derive(Asn1, Debug)]
+#[derive(Asn1, Debug, PartialEq, Eq)]
 #[asn1(transparent)]
 struct Name<'a>(SequenceOf<'a, RelativeDistinguishedName<'a>>);
 
@@ -71,6 +72,19 @@ fn name_vectors() {
     let name = dec::<Name>(sorted, &Config::DER).unwrap();
     assert_eq!(rdn_sizes(&name).unwrap(), [1, 2]);
     assert_eq!(enc(&name).unwrap(), sorted);
+}
+
+#[test]
+fn collections_compare_by_encoding() {
+    let a = leak(hex(NAME_DER));
+    let b = leak(hex(NAME_DER));
+    let (x, y) = (dec::<Name>(a, &Config::DER).unwrap(), dec::<Name>(b, &Config::DER).unwrap());
+    assert_eq!(x, y);
+    let sorted = dec::<Name>(leak(hex(NAME_SORTED)), &Config::DER).unwrap();
+    assert_ne!(x, sorted);
+    let rdns = |n: &Name<'static>| n.0.iter().map(Result::unwrap).collect::<Vec<_>>();
+    assert_eq!(rdns(&x)[0], rdns(&sorted)[0], "the C= RDNs are the same");
+    assert_ne!(rdns(&x)[1], rdns(&sorted)[1]);
 }
 
 // --- SEQUENCE with every field attribute --------------------------------------------------
@@ -259,7 +273,7 @@ struct Skipping {
     version: u8,
 }
 
-#[derive(Asn1, Debug)]
+#[derive(Asn1, Debug, PartialEq, Eq)]
 struct Capturing<'a> {
     version: u8,
     rest: Unknown<'a>,
@@ -276,6 +290,15 @@ fn extensible_structs_skip_or_capture_trailing_components() {
     // Unknown components must still be well-formed.
     assert!(dec::<Skipping>(h("30 05 02 01 01 04 05"), &Config::DER).is_err());
     assert!(dec::<Capturing>(h("30 03 02 01 01"), &Config::DER).unwrap().rest.is_empty());
+    // `Unknown` compares by encoding (review R4).
+    assert_eq!(
+        c,
+        dec::<Capturing>(leak(hex("30 0A 02 01 01 05 00 04 01 AA 80 00")), &Config::DER).unwrap()
+    );
+    assert_ne!(
+        c,
+        dec::<Capturing>(h("30 0A 02 01 01 05 00 04 01 AB 80 00"), &Config::DER).unwrap()
+    );
 }
 
 // --- Constraints --------------------------------------------------------------------------
