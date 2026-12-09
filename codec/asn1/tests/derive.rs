@@ -611,3 +611,55 @@ fn application_and_private_tags() {
     }
     assert_eq!(<ClassChoice as StaticTags>::TAGS.len(), 3);
 }
+
+// --- Type-level tolerances (review R3) ----------------------------------------------------
+
+#[derive(Asn1, Debug, PartialEq)]
+#[asn1(tolerate(encoded_default))]
+struct Lenient {
+    #[asn1(explicit = 0, default = 0u8)]
+    version: u8,
+    #[asn1(default = false)]
+    critical: bool,
+    #[asn1(implicit = 1, default = 7u8, tolerate(none))]
+    strict: u8,
+    value: u8,
+}
+
+#[derive(Asn1, Debug, PartialEq)]
+#[asn1(set, tolerate(encoded_default, unsorted_set_of))]
+struct LenientSet<'a> {
+    #[asn1(default = false)]
+    flag: bool,
+    #[asn1(explicit = 0)]
+    rdn: SetOf<'a, u8>,
+}
+
+#[test]
+fn container_tolerances_apply_to_every_field_that_can_carry_them() {
+    let tolerant = Config::DER.with_tolerances(Tolerances::NONE.with(Tolerance::EncodedDefault));
+    // version [0] 0 and critical FALSE, both encoded defaults.
+    let both = leak(hex("30 0B A0 03 02 01 00 01 01 00 02 01 05"));
+    let mut r = SliceReader::new(both, &tolerant);
+    assert_eq!(
+        r.read::<Lenient>().unwrap(),
+        Lenient { version: 0, critical: false, strict: 7, value: 5 }
+    );
+    assert!(r.deviations().contains(Tolerance::EncodedDefault));
+    // The schema opted in, but the config alone decides: strict DER still rejects.
+    assert_eq!(kind(dec::<Lenient>(both, &Config::DER)), (ErrorKind::DefaultValueEncoded, 2));
+    let critical = leak(hex("30 06 01 01 00 02 01 05"));
+    assert_eq!(kind(dec::<Lenient>(critical, &Config::DER)), (ErrorKind::DefaultValueEncoded, 2));
+    assert!(dec::<Lenient>(critical, &tolerant).is_ok());
+    // `tolerate(none)` keeps one field strict under the tolerant config.
+    let strict = leak(hex("30 06 81 01 07 02 01 05"));
+    assert_eq!(kind(dec::<Lenient>(strict, &tolerant)), (ErrorKind::DefaultValueEncoded, 2));
+    assert!(dec::<Lenient>(strict, &Config::BER).is_ok());
+
+    // On a SET, `unsorted_set_of` reaches the SetOf inside the explicit field.
+    let unsorted = leak(hex("31 0A A0 08 31 06 02 01 02 02 01 01"));
+    let both = Tolerances::NONE.with(Tolerance::UnsortedSetOf).with(Tolerance::EncodedDefault);
+    let set = dec::<LenientSet>(unsorted, &Config::DER.with_tolerances(both)).unwrap();
+    assert_eq!(set.rdn.len(), 2);
+    assert_eq!(kind(dec::<LenientSet>(unsorted, &Config::DER)), (ErrorKind::SetOfNotSorted, 9));
+}

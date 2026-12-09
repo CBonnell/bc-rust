@@ -45,6 +45,12 @@ pub fn expand(
             "`set` and `transparent` apply to structs",
         ));
     }
+    if let Some((span, _)) = &attrs.tolerate {
+        return Err(syn::Error::new(
+            *span,
+            "`tolerate` applies to SEQUENCE and SET structs, not to a CHOICE",
+        ));
+    }
     let mut alts = Vec::new();
     for variant in &data.variants {
         let Fields::Unnamed(fields) = &variant.fields else {

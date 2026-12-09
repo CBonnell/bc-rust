@@ -14,13 +14,20 @@ pub fn expand(
     attrs: &ContainerAttrs,
 ) -> Result<TokenStream> {
     if attrs.transparent {
+        if let Some((span, _)) = &attrs.tolerate {
+            return Err(syn::Error::new(
+                *span,
+                "`tolerate` applies to SEQUENCE and SET structs; put it on the inner type",
+            ));
+        }
         return transparent(input, data, attrs);
     }
+    let inherited = attrs.tolerate.as_ref().map_or(&[][..], |(_, list)| list.as_slice());
     let infos = data
         .fields
         .iter()
         .enumerate()
-        .map(|(i, f)| fields::analyze(i, f))
+        .map(|(i, f)| fields::analyze(i, f, inherited))
         .collect::<Result<Vec<_>>>()?;
     for field in &infos {
         if field.unknown && field.index + 1 != infos.len() {

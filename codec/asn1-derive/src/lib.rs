@@ -67,6 +67,11 @@ mod structs;
 /// | `der` | field | Decode this field's subtree under DER rules |
 /// | `tolerate(encoded_default)` | field with `default` | Accept an encoded default when `Tolerance::EncodedDefault` is set |
 /// | `tolerate(unsorted_set_of)` | `SetOf` field | Accept unsorted DER SET OF when `Tolerance::UnsortedSetOf` is set |
+/// | `tolerate(..)` | SEQUENCE or SET struct | The same, for every field that can carry it: `encoded_default` on each field with a `default`, `unsorted_set_of` on every field |
+/// | `tolerate(none)` | field | The struct's `tolerate(..)` doesn't apply to this field |
+///
+/// A tolerance is always opted into by the schema, on the field or on the whole struct, and
+/// takes effect only when the `Config` also enables it; the config alone changes nothing.
 /// | `defined_by = "field", set = Type` | `Any` field | Validate the open type through `Type: DefinedBySet`; see Open types |
 ///
 /// # Extensibility

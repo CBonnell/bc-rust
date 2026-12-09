@@ -18,8 +18,20 @@ pub struct FieldInfo {
     pub attrs: FieldAttrs,
 }
 
-pub fn analyze(index: usize, field: &Field) -> Result<FieldInfo> {
-    let attrs = attrs::field(&field.attrs)?;
+/// Analyzes `field`; `inherited` are the container's `tolerate(..)` tolerances, which apply
+/// unless the field says `tolerate(none)`.
+pub fn analyze(index: usize, field: &Field, inherited: &[Tolerance]) -> Result<FieldInfo> {
+    let mut attrs = attrs::field(&field.attrs)?;
+    if !attrs.tolerate_none {
+        for &t in inherited {
+            // An encoded default can only occur on a DEFAULT field; an unsorted SET OF can occur
+            // anywhere in a field's subtree.
+            let applies = t != Tolerance::EncodedDefault || attrs.default.is_some();
+            if applies && !attrs.tolerate.contains(&t) {
+                attrs.tolerate.push(t);
+            }
+        }
+    }
     let member = match &field.ident {
         Some(name) => quote!(#name),
         None => {

@@ -2,6 +2,7 @@
 
 use proc_macro2::{Literal, TokenStream};
 use quote::quote;
+use syn::spanned::Spanned;
 use syn::{Attribute, Expr, Ident, LitInt, LitStr, Path, Result, Token, Type};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -56,6 +57,8 @@ pub struct ContainerAttrs {
     pub extensible: bool,
     pub constraints: Vec<LitStr>,
     pub validate: Option<Path>,
+    /// Tolerances every field that can carry them gets, with the attribute's span.
+    pub tolerate: Option<(proc_macro2::Span, Vec<Tolerance>)>,
 }
 
 pub struct FieldAttrs {
@@ -65,6 +68,8 @@ pub struct FieldAttrs {
     pub validate: Option<Path>,
     pub der: bool,
     pub tolerate: Vec<Tolerance>,
+    /// `tolerate(none)`: the container's tolerances don't apply to this field.
+    pub tolerate_none: bool,
     pub defined_by: Option<(LitStr, Type)>,
 }
 
@@ -77,9 +82,37 @@ impl Default for FieldAttrs {
             validate: None,
             der: false,
             tolerate: Vec::new(),
+            tolerate_none: false,
             defined_by: None,
         }
     }
+}
+
+/// Parses the list in `tolerate(...)`; `none` is accepted only where `allow_none` is set, and
+/// only on its own.
+fn tolerances(
+    meta: &syn::meta::ParseNestedMeta<'_>,
+    allow_none: bool,
+) -> Result<(Vec<Tolerance>, bool)> {
+    let (mut list, mut none) = (Vec::new(), false);
+    meta.parse_nested_meta(|inner| {
+        if inner.path.is_ident("encoded_default") {
+            list.push(Tolerance::EncodedDefault);
+        } else if inner.path.is_ident("unsorted_set_of") {
+            list.push(Tolerance::UnsortedSetOf);
+        } else if allow_none && inner.path.is_ident("none") {
+            none = true;
+        } else if allow_none {
+            return Err(inner.error("expected `encoded_default`, `unsorted_set_of` or `none`"));
+        } else {
+            return Err(inner.error("expected `encoded_default` or `unsorted_set_of`"));
+        }
+        Ok(())
+    })?;
+    if none && !list.is_empty() {
+        return Err(meta.error("`tolerate(none)` can't be combined with other tolerances"));
+    }
+    Ok((list, none))
 }
 
 fn each_meta(
@@ -108,6 +141,11 @@ pub fn container(attrs: &[Attribute]) -> Result<ContainerAttrs> {
             "extensible" => out.extensible = true,
             "constraint" => out.constraints.push(meta.value()?.parse()?),
             "validate" => out.validate = Some(meta.value()?.parse()?),
+            "tolerate" => {
+                let span = meta.path.span();
+                let (list, _) = tolerances(&meta, false)?;
+                out.tolerate.get_or_insert((span, Vec::new())).1.extend(list);
+            }
             other => {
                 return Err(meta.error(format!("unknown container attribute `{other}`")));
             }
@@ -151,16 +189,11 @@ pub fn field(attrs: &[Attribute]) -> Result<FieldAttrs> {
             "constraint" => out.constraints.push(meta.value()?.parse()?),
             "validate" => out.validate = Some(meta.value()?.parse()?),
             "der" => out.der = true,
-            "tolerate" => meta.parse_nested_meta(|inner| {
-                if inner.path.is_ident("encoded_default") {
-                    out.tolerate.push(Tolerance::EncodedDefault);
-                } else if inner.path.is_ident("unsorted_set_of") {
-                    out.tolerate.push(Tolerance::UnsortedSetOf);
-                } else {
-                    return Err(inner.error("expected `encoded_default` or `unsorted_set_of`"));
-                }
-                Ok(())
-            })?,
+            "tolerate" => {
+                let (list, none) = tolerances(&meta, true)?;
+                out.tolerate.extend(list);
+                out.tolerate_none |= none;
+            }
             "defined_by" => defined_by = Some(meta.value()?.parse()?),
             "set" if meta.input.peek(Token![=]) => set = Some(meta.value()?.parse()?),
             other => return Err(meta.error(format!("unknown field attribute `{other}`"))),
