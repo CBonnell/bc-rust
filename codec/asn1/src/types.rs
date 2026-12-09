@@ -363,6 +363,11 @@ impl<T: Encode> EncodeValue for Containing<'_, T> {
 }
 
 /// Maps an OID to a decoder for open-type parameters.
+///
+/// The derive's `defined_by = "field", set = Type` attribute calls
+/// [`decode_defined`](DefinedBySet::decode_defined) as a validation: an error fails the decode
+/// of the enclosing type, and the typed result is discarded, so the field stays an [`Any`].
+/// Call `decode_defined` or [`Any::decode_as`] again where the typed value is needed.
 pub trait DefinedBySet: Sized {
     /// Decodes `value` as the type `id` defines; `Ok(None)` for an unknown OID, in which case
     /// the value stays available as [`Any`].

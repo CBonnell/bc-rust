@@ -4,6 +4,55 @@ use crate::util::saturating_to_u64;
 use crate::{ContentCodec, Error, ErrorKind, Header, Identifier, Length, SliceReader, Tag, Writer};
 
 /// A type with one statically known tag.
+///
+/// # Implementing a type by hand
+///
+/// A hand-written SEQUENCE, SET or primitive implements three traits: `FixedTag` (its tag),
+/// [`DecodeValue`] (its contents) and [`EncodeValue`] (its contents). The blanket impls supply
+/// the rest: [`Decode`] and [`Encode`] (header plus contents), [`MatchTag`] (for OPTIONAL and
+/// CHOICE dispatch) and [`StaticTags`](crate::StaticTags) (for the derive's compile-time
+/// ambiguity checks). A primitive implements [`ContentCodec`] instead of the two value traits,
+/// and gets those from blankets too. A CHOICE has no single tag, so it implements [`Decode`],
+/// [`Encode`] and [`MatchTag`] directly; `#[derive(Asn1)]` does all of this for you.
+///
+/// ```
+/// use bouncycastle_asn1::*;
+///
+/// /// `Pair ::= SEQUENCE { number INTEGER, flag BOOLEAN }`
+/// #[derive(Debug, PartialEq)]
+/// struct Pair<'a> {
+///     number: Int<'a>,
+///     flag: bool,
+/// }
+///
+/// impl FixedTag for Pair<'_> {
+///     const TAG: Tag = Tag::SEQUENCE;
+///     const CONSTRUCTED: bool = true;
+/// }
+///
+/// impl<'a> DecodeValue<'a> for Pair<'a> {
+///     fn decode_value(_: &Header<'a>, contents: &mut SliceReader<'a>) -> Result<Self, Error> {
+///         Ok(Pair { number: contents.read()?, flag: contents.read()? })
+///     }
+/// }
+///
+/// impl EncodeValue for Pair<'_> {
+///     fn value_len(&self) -> Result<u64, Error> {
+///         Ok(self.number.encoded_len()? + self.flag.encoded_len()?)
+///     }
+///     fn encode_value(&self, w: &mut Writer<'_>) -> Result<(), Error> {
+///         self.number.encode(w)?;
+///         self.flag.encode(w)
+///     }
+/// }
+///
+/// // `Decode` and `Encode` come from the blanket impls.
+/// let der = [0x30, 0x06, 0x02, 0x01, 0x05, 0x01, 0x01, 0xFF];
+/// let pair: Pair = decode_from_slice(&der, &Config::DER)?;
+/// assert_eq!(pair.number.as_bytes(), [5]);
+/// assert_eq!(encode_to_slice(&pair, &mut [0u8; 8])?, der);
+/// # Ok::<(), Error>(())
+/// ```
 pub trait FixedTag {
     /// The tag.
     const TAG: Tag;
@@ -13,12 +62,16 @@ pub trait FixedTag {
 
 /// Decides, from a tag alone, whether a type would decode a value; used for OPTIONAL, DEFAULT
 /// and CHOICE dispatch.
+///
+/// Every [`FixedTag`] type gets this from a blanket impl; only a CHOICE implements it by hand.
 pub trait MatchTag {
     /// Whether a value tagged `tag` can be decoded as this type.
     fn matches_tag(tag: Tag) -> bool;
 }
 
 /// Decodes a value from its contents only, which enables IMPLICIT tagging.
+///
+/// One of the three traits a hand-written type implements; see [`FixedTag`].
 pub trait DecodeValue<'a>: Sized {
     /// Decodes from `contents`, a reader over exactly the contents of the value whose header
     /// is `header`. It shares the parent's configuration and deviation record.
@@ -26,12 +79,17 @@ pub trait DecodeValue<'a>: Sized {
 }
 
 /// Decodes a whole TLV.
+///
+/// A [`FixedTag`] + [`DecodeValue`] type gets this from a blanket impl; only a CHOICE or an
+/// open type implements it by hand. See [`FixedTag`].
 pub trait Decode<'a>: Sized {
     /// Reads one value from `r`.
     fn decode(r: &mut SliceReader<'a>) -> Result<Self, Error>;
 }
 
 /// Encodes a value's contents only.
+///
+/// One of the three traits a hand-written type implements; see [`FixedTag`].
 pub trait EncodeValue {
     /// The number of content octets.
     fn value_len(&self) -> Result<u64, Error>;
@@ -40,6 +98,9 @@ pub trait EncodeValue {
 }
 
 /// Encodes a whole TLV as DER.
+///
+/// A [`FixedTag`] + [`EncodeValue`] type gets this from a blanket impl; only a CHOICE or an
+/// open type implements it by hand. See [`FixedTag`].
 pub trait Encode {
     /// The total encoded length, header included.
     fn encoded_len(&self) -> Result<u64, Error>;

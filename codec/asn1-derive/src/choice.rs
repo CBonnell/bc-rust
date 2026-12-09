@@ -74,6 +74,13 @@ pub fn expand(
             && attrs::last_segment_is(&field.ty, "Any");
         alts.push(Alt { variant, ty: field.ty.clone(), tagging: field_attrs.tagging, unknown });
     }
+    if attrs.extensible && !alts.iter().any(|a| a.unknown) {
+        return Err(syn::Error::new_spanned(
+            &input.ident,
+            "an extensible CHOICE needs a catch-all variant named `Unknown` holding an `Any`, \
+             such as `Unknown(Any<'a>)`, which receives unknown alternatives",
+        ));
+    }
     let name = &input.ident;
     let decode_gen = Gen::decode(input);
     let plain_gen = Gen::plain(input);

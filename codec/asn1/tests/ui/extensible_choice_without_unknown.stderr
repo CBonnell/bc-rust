@@ -1,0 +1,5 @@
+error: an extensible CHOICE needs a catch-all variant named `Unknown` holding an `Any`, such as `Unknown(Any<'a>)`, which receives unknown alternatives
+ --> tests/ui/extensible_choice_without_unknown.rs:7:6
+  |
+7 | enum Choice<'a> {
+  |      ^^^^^^
