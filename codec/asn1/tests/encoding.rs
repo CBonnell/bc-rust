@@ -24,6 +24,17 @@ fn encode_to_slice_checks_size_first_and_writes_nothing() {
 }
 
 #[test]
+fn value_errors_propagate_with_question_mark() {
+    fn build(bytes: &[u8]) -> Result<Int<'_>, Error> {
+        Ok(Int::new(bytes)?)
+    }
+    let e = build(&[0x00, 0x01]).unwrap_err();
+    assert_eq!(e.kind(), &ErrorKind::InvalidValue(ValueError::IntegerNotMinimal));
+    assert_eq!(e.offset(), 0);
+    assert_eq!(build(&[0x05]).unwrap().as_bytes(), [0x05]);
+}
+
+#[test]
 fn writer_reports_the_total_size_needed() {
     let mut buf = [0u8; 4];
     let mut w = Writer::new(&mut buf);
