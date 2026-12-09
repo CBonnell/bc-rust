@@ -485,3 +485,29 @@ fn oid_macro() {
     assert_eq!(oid!("2.5.4.3"), Oid::new(&[0x55, 0x04, 0x03]).unwrap());
     assert_eq!(oid!("2.999.3").arcs().collect::<Vec<_>>(), [2, 999, 3]);
 }
+
+// --- WithRaw after OPTIONAL fields (review R7) --------------------------------------------
+
+// The tag-ambiguity check needs `StaticTags` for every field in the OPTIONAL run, which a
+// `WithRaw` field gets from being `FixedTag`.
+#[derive(Asn1, Debug)]
+struct SignedPart<'a> {
+    flag: Option<bool>,
+    body: WithRaw<'a, Int<'a>>,
+}
+
+#[test]
+fn with_raw_follows_optional_fields() {
+    let bytes = leak(hex("30 06 01 01 FF 02 01 07"));
+    let v = dec::<SignedPart>(bytes, &Config::DER).unwrap();
+    assert_eq!(v.flag, Some(true));
+    assert_eq!(v.body.value.as_bytes(), [7]);
+    assert_eq!(v.body.raw, h("02 01 07"));
+    assert_eq!(enc(&v).unwrap(), bytes);
+
+    let v = dec::<SignedPart>(h("30 03 02 01 07"), &Config::DER).unwrap();
+    assert_eq!(v.flag, None);
+    assert_eq!(<WithRaw<Int> as FixedTag>::TAG, Tag::INTEGER);
+    assert!(<WithRaw<Int> as MatchTag>::matches_tag(Tag::INTEGER));
+    assert!(dec::<SignedPart>(h("30 03 04 01 07"), &Config::DER).is_err());
+}

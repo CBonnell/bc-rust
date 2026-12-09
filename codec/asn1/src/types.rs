@@ -205,10 +205,12 @@ impl<'a, T: Decode<'a>> Decode<'a> for WithRaw<'a, T> {
     }
 }
 
-impl<T: MatchTag> MatchTag for WithRaw<'_, T> {
-    fn matches_tag(tag: Tag) -> bool {
-        T::matches_tag(tag)
-    }
+/// `WithRaw<T>` has exactly `T`'s tag, so it can stand wherever `T` can, including in a run
+/// of OPTIONAL fields that the derive checks for tag ambiguity at compile time. `MatchTag` and
+/// `StaticTags` follow from the blanket impls.
+impl<T: FixedTag> FixedTag for WithRaw<'_, T> {
+    const TAG: Tag = T::TAG;
+    const CONSTRUCTED: bool = T::CONSTRUCTED;
 }
 
 impl<T: Encode> Encode for WithRaw<'_, T> {
