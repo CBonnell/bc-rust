@@ -118,8 +118,8 @@ pub use stream_encoder::StreamEncoder;
 pub use tokenizer::{Event, EventSource, Step, StepKind, Tokenizer};
 pub use traits::{Decode, DecodeValue, Encode, EncodeValue, FixedTag, MatchTag, header_len};
 pub use types::{
-    Any, Containing, DefinedBySet, Explicit, Implicit, SetOrder, StaticTags, TagList, Unknown,
-    UnknownIter, WithRaw,
+    Any, Containing, DefinedBySet, Explicit, ExplicitTagged, Implicit, ImplicitTagged, SetOrder,
+    StaticTags, TagList, Unknown, UnknownIter, WithRaw,
 };
 pub use writer::{Writer, encode_to_slice};
 

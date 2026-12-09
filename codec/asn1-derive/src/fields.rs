@@ -54,11 +54,7 @@ impl FieldInfo {
     /// The type that is actually read from the wire.
     pub fn wire(&self) -> TokenStream {
         let ty = &self.value_ty;
-        match &self.attrs.tagging {
-            Tagging::None => quote!(#ty),
-            Tagging::Explicit(n) => quote!(::bouncycastle_asn1::Explicit<#n, #ty>),
-            Tagging::Implicit(n) => quote!(::bouncycastle_asn1::Implicit<#n, #ty>),
-        }
+        self.attrs.tagging.wire(&quote!(#ty))
     }
 
     /// Extracts the value from the wire wrapper.
@@ -126,11 +122,7 @@ impl FieldInfo {
     /// The wire type with lifetimes erased.
     pub fn static_wire(&self) -> TokenStream {
         let ty = erase_lifetimes(&self.value_ty);
-        match &self.attrs.tagging {
-            Tagging::None => quote!(#ty),
-            Tagging::Explicit(n) => quote!(::bouncycastle_asn1::Explicit<#n, #ty>),
-            Tagging::Implicit(n) => quote!(::bouncycastle_asn1::Implicit<#n, #ty>),
-        }
+        self.attrs.tagging.wire(&quote!(#ty))
     }
 }
 

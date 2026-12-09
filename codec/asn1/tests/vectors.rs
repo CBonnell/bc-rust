@@ -482,3 +482,22 @@ fn size_and_range_traits_use_characters() {
     assert_eq!(s.constraint_size(), 3);
     assert_eq!(BitString::new(6, &[0, 0, 0]).unwrap().constraint_size(), 18);
 }
+
+#[test]
+fn tagging_wrappers_for_every_class() {
+    // [APPLICATION 1] IMPLICIT INTEGER 5
+    assert_eq!(enc(&ImplicitTagged::<1, 1, u8>(5)), hex("41 01 05"));
+    assert_eq!(dec::<ImplicitTagged<1, 1, u8>>(h("41 01 05"), &Config::DER).unwrap().0, 5);
+    // [PRIVATE 2] EXPLICIT SEQUENCE OF INTEGER
+    let empty = dec::<SequenceOf<u8>>(h("30 00"), &Config::DER).unwrap();
+    assert_eq!(enc(&ExplicitTagged::<3, 2, _>(empty)), hex("E2 02 30 00"));
+    // Class 2 is context-specific, the same encoding as `Explicit`.
+    assert_eq!(enc(&ExplicitTagged::<2, 1, u8>(5)), enc(&Explicit::<1, u8>(5)));
+    assert_eq!(
+        <ExplicitTagged<1, 40, u8> as FixedTag>::TAG,
+        Tag { class: Class::Application, number: 40 }
+    );
+    assert_eq!(enc(&ExplicitTagged::<1, 40, u8>(5)), hex("7F 28 03 02 01 05"));
+    assert_eq!(Class::from_code(Class::Private.code()), Some(Class::Private));
+    assert_eq!(Class::from_code(4), None);
+}

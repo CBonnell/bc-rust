@@ -60,6 +60,7 @@ mod structs;
 /// | `#[asn1(transparent)]` | single-field struct | Encode as the inner type |
 /// | `#[asn1(extensible)]` | struct or enum | Unknown trailing components or alternatives are accepted; see Extensibility |
 /// | `explicit = N` / `implicit = N` | field or variant | Context-specific tag N |
+/// | `class = application` / `class = private` | field or variant with `explicit` or `implicit` | Use an APPLICATION or PRIVATE tag N instead of a context-specific one |
 /// | `default = <expr>` | field | DEFAULT value; omitted when encoding equal values |
 /// | `constraint = "<X.680 constraint>"` | field or transparent struct | Subtype constraint, repeatable |
 /// | `validate = path` | field or type | Custom check, `fn(&T) -> bool` |

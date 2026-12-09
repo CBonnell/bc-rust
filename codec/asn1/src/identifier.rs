@@ -38,6 +38,37 @@ impl Class {
     const fn rank(self) -> u8 {
         self.bits() >> 6
     }
+
+    /// The class's two-bit code from the identifier octet: 0 universal, 1 application, 2
+    /// context-specific, 3 private. [`ExplicitTagged`](crate::ExplicitTagged) and
+    /// [`ImplicitTagged`](crate::ImplicitTagged) take it as their `CLASS` parameter.
+    pub const fn code(self) -> u8 {
+        self.rank()
+    }
+
+    /// The class with two-bit `code`, or `None` for a code above 3.
+    pub const fn from_code(code: u8) -> Option<Class> {
+        match code {
+            0 => Some(Class::Universal),
+            1 => Some(Class::Application),
+            2 => Some(Class::ContextSpecific),
+            3 => Some(Class::Private),
+            _ => None,
+        }
+    }
+
+    /// The class for a tagging wrapper's `CLASS` code; evaluated at compile time, where an
+    /// invalid code (universal, or above 3) is a compile error.
+    #[allow(clippy::panic)]
+    pub(crate) const fn tagging(code: u8) -> Class {
+        match Class::from_code(code) {
+            Some(Class::Universal) => {
+                panic!("universal tags belong to FixedTag impls, not tagging wrappers")
+            }
+            Some(class) => class,
+            None => panic!("a tag class code is 1 (application), 2 (context) or 3 (private)"),
+        }
+    }
 }
 
 /// A tag: class and number. Ordered by (class, number), ignoring the constructed bit, which

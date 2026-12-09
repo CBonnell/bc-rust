@@ -4,7 +4,7 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{DeriveInput, Fields, Result};
 
-use crate::attrs::{ContainerAttrs, Tagging};
+use crate::attrs::ContainerAttrs;
 use crate::fields::{self, FieldInfo, tags_of};
 use crate::{Gen, error_kind, library};
 
@@ -352,21 +352,11 @@ fn set_decode(infos: &[FieldInfo], extensible: bool) -> Result<TokenStream> {
 
 fn wrapper_calls(f: &FieldInfo, v: &TokenStream) -> (TokenStream, TokenStream) {
     let lib = library();
-    match &f.attrs.tagging {
-        _ if f.unknown => {
-            (quote!(#lib::Encode::encoded_len(#v)?), quote!(#lib::Encode::encode(#v, w)?))
+    match f.attrs.tagging.wrapper(&quote!(_)) {
+        Some(wrapper) if !f.unknown => {
+            (quote!(<#wrapper>::encoded_len_of(#v)?), quote!(<#wrapper>::encode_of(#v, w)?))
         }
-        Tagging::None => {
-            (quote!(#lib::Encode::encoded_len(#v)?), quote!(#lib::Encode::encode(#v, w)?))
-        }
-        Tagging::Explicit(n) => (
-            quote!(#lib::Explicit::<#n, _>::encoded_len_of(#v)?),
-            quote!(#lib::Explicit::<#n, _>::encode_of(#v, w)?),
-        ),
-        Tagging::Implicit(n) => (
-            quote!(#lib::Implicit::<#n, _>::encoded_len_of(#v)?),
-            quote!(#lib::Implicit::<#n, _>::encode_of(#v, w)?),
-        ),
+        _ => (quote!(#lib::Encode::encoded_len(#v)?), quote!(#lib::Encode::encode(#v, w)?)),
     }
 }
 

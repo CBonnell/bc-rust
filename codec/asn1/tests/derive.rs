@@ -534,3 +534,80 @@ fn with_raw_follows_optional_fields() {
     assert!(<WithRaw<Int> as MatchTag>::matches_tag(Tag::INTEGER));
     assert!(dec::<SignedPart>(h("30 03 04 01 07"), &Config::DER).is_err());
 }
+
+// --- APPLICATION and PRIVATE tags (review R12) --------------------------------------------
+
+#[derive(Asn1, Debug, PartialEq)]
+struct Inner {
+    n: u8,
+}
+
+#[derive(Asn1, Debug, PartialEq)]
+struct Classes {
+    #[asn1(implicit = 1, class = application)]
+    app: u8,
+    #[asn1(explicit = 2, class = private)]
+    private: Inner,
+}
+
+// `[0]` and `[APPLICATION 0]` are different tags, so this OPTIONAL run is unambiguous.
+#[derive(Asn1, Debug, PartialEq)]
+struct MixedClasses {
+    #[asn1(implicit = 0)]
+    context: Option<u8>,
+    #[asn1(implicit = 0, class = application)]
+    application: Option<u8>,
+    #[asn1(explicit = 0, class = private)]
+    private: Option<u8>,
+}
+
+#[derive(Asn1, Debug, PartialEq)]
+enum ClassChoice {
+    #[asn1(implicit = 0)]
+    Context(u8),
+    #[asn1(implicit = 0, class = application)]
+    Application(u8),
+    #[asn1(explicit = 0, class = private)]
+    Private(u8),
+}
+
+#[test]
+fn application_and_private_tags() {
+    let bytes = leak(hex("30 0A 41 01 05 E2 05 30 03 02 01 07"));
+    let v = dec::<Classes>(bytes, &Config::DER).unwrap();
+    assert_eq!(v, Classes { app: 5, private: Inner { n: 7 } });
+    assert_eq!(enc(&v).unwrap(), bytes);
+    // A context-specific [1] is not [APPLICATION 1].
+    let e = dec::<Classes>(h("30 0A 81 01 05 E2 05 30 03 02 01 07"), &Config::DER).unwrap_err();
+    assert_eq!(
+        e.kind(),
+        &ErrorKind::UnexpectedTag {
+            expected: Some(Tag { class: Class::Application, number: 1 }),
+            found: Tag::context(1)
+        }
+    );
+
+    for (hex_bytes, value) in [
+        ("30 03 80 01 01", MixedClasses { context: Some(1), application: None, private: None }),
+        ("30 03 40 01 02", MixedClasses { context: None, application: Some(2), private: None }),
+        (
+            "30 05 E0 03 02 01 03",
+            MixedClasses { context: None, application: None, private: Some(3) },
+        ),
+    ] {
+        let bytes = leak(hex(hex_bytes));
+        assert_eq!(dec::<MixedClasses>(bytes, &Config::DER).unwrap(), value);
+        assert_eq!(enc(&value).unwrap(), bytes);
+    }
+
+    for (hex_bytes, value) in [
+        ("80 01 01", ClassChoice::Context(1)),
+        ("40 01 02", ClassChoice::Application(2)),
+        ("E0 03 02 01 03", ClassChoice::Private(3)),
+    ] {
+        let bytes = leak(hex(hex_bytes));
+        assert_eq!(dec::<ClassChoice>(bytes, &Config::DER).unwrap(), value);
+        assert_eq!(enc(&value).unwrap(), bytes);
+    }
+    assert_eq!(<ClassChoice as StaticTags>::TAGS.len(), 3);
+}

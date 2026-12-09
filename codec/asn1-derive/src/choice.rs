@@ -17,20 +17,12 @@ struct Alt<'v> {
 impl Alt<'_> {
     fn wire(&self) -> TokenStream {
         let ty = &self.ty;
-        match &self.tagging {
-            Tagging::None => quote!(#ty),
-            Tagging::Explicit(n) => quote!(::bouncycastle_asn1::Explicit<#n, #ty>),
-            Tagging::Implicit(n) => quote!(::bouncycastle_asn1::Implicit<#n, #ty>),
-        }
+        self.tagging.wire(&quote!(#ty))
     }
 
     fn static_wire(&self) -> TokenStream {
         let ty = crate::fields::erase_lifetimes(&self.ty);
-        match &self.tagging {
-            Tagging::None => quote!(#ty),
-            Tagging::Explicit(n) => quote!(::bouncycastle_asn1::Explicit<#n, #ty>),
-            Tagging::Implicit(n) => quote!(::bouncycastle_asn1::Implicit<#n, #ty>),
-        }
+        self.tagging.wire(&quote!(#ty))
     }
 
     fn unwrap(&self, w: TokenStream) -> TokenStream {
@@ -195,12 +187,10 @@ pub fn expand(
 
 fn encode_call(a: &Alt, length: bool) -> TokenStream {
     let lib = library();
-    match (&a.tagging, length) {
-        (Tagging::None, true) => quote!(#lib::Encode::encoded_len(__asn1_v)),
-        (Tagging::None, false) => quote!(#lib::Encode::encode(__asn1_v, w)),
-        (Tagging::Explicit(n), true) => quote!(#lib::Explicit::<#n, _>::encoded_len_of(__asn1_v)),
-        (Tagging::Explicit(n), false) => quote!(#lib::Explicit::<#n, _>::encode_of(__asn1_v, w)),
-        (Tagging::Implicit(n), true) => quote!(#lib::Implicit::<#n, _>::encoded_len_of(__asn1_v)),
-        (Tagging::Implicit(n), false) => quote!(#lib::Implicit::<#n, _>::encode_of(__asn1_v, w)),
+    match (a.tagging.wrapper(&quote!(_)), length) {
+        (None, true) => quote!(#lib::Encode::encoded_len(__asn1_v)),
+        (None, false) => quote!(#lib::Encode::encode(__asn1_v, w)),
+        (Some(wrapper), true) => quote!(<#wrapper>::encoded_len_of(__asn1_v)),
+        (Some(wrapper), false) => quote!(<#wrapper>::encode_of(__asn1_v, w)),
     }
 }

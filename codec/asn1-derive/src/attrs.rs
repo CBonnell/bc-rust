@@ -1,5 +1,7 @@
 //! Parsing of `#[asn1(...)]` attributes.
 
+use proc_macro2::{Literal, TokenStream};
+use quote::quote;
 use syn::{Attribute, Expr, Ident, LitInt, LitStr, Path, Result, Token, Type};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -8,11 +10,43 @@ pub enum Tolerance {
     UnsortedSetOf,
 }
 
+/// The class code of context-specific tags, as `Class::code` gives it.
+const CONTEXT: u8 = 2;
+
+/// A field's or variant's tagging: the tag number and the class code (1 application, 2
+/// context-specific, 3 private).
 #[derive(Clone)]
 pub enum Tagging {
     None,
-    Explicit(LitInt),
-    Implicit(LitInt),
+    Explicit(LitInt, u8),
+    Implicit(LitInt, u8),
+}
+
+impl Tagging {
+    /// The wrapper type, with `T` as `ty`, that reads and writes the tagged value; `None` when
+    /// untagged. Context-specific tags use `Explicit` and `Implicit`, other classes the
+    /// class-generic `ExplicitTagged` and `ImplicitTagged`.
+    pub fn wrapper(&self, ty: &TokenStream) -> Option<TokenStream> {
+        let lib = crate::library();
+        Some(match self {
+            Tagging::None => return None,
+            Tagging::Explicit(n, CONTEXT) => quote!(#lib::Explicit<#n, #ty>),
+            Tagging::Implicit(n, CONTEXT) => quote!(#lib::Implicit<#n, #ty>),
+            Tagging::Explicit(n, class) => {
+                let class = Literal::u8_unsuffixed(*class);
+                quote!(#lib::ExplicitTagged<#class, #n, #ty>)
+            }
+            Tagging::Implicit(n, class) => {
+                let class = Literal::u8_unsuffixed(*class);
+                quote!(#lib::ImplicitTagged<#class, #n, #ty>)
+            }
+        })
+    }
+
+    /// The type that is read from and written to the wire for a value of type `ty`.
+    pub fn wire(&self, ty: &TokenStream) -> TokenStream {
+        self.wrapper(ty).unwrap_or_else(|| ty.clone())
+    }
 }
 
 #[derive(Default)]
@@ -87,10 +121,32 @@ pub fn field(attrs: &[Attribute]) -> Result<FieldAttrs> {
     let mut out = FieldAttrs::default();
     let mut defined_by: Option<LitStr> = None;
     let mut set: Option<Type> = None;
+    let mut class: Option<(Ident, u8)> = None;
     each_meta(attrs, |name, meta| {
         match name.to_string().as_str() {
-            "explicit" => out.tagging = Tagging::Explicit(meta.value()?.parse()?),
-            "implicit" => out.tagging = Tagging::Implicit(meta.value()?.parse()?),
+            "explicit" => out.tagging = Tagging::Explicit(meta.value()?.parse()?, CONTEXT),
+            "implicit" => out.tagging = Tagging::Implicit(meta.value()?.parse()?, CONTEXT),
+            "class" => {
+                let value: Ident = meta.value()?.parse()?;
+                let code = match value.to_string().as_str() {
+                    "application" => 1,
+                    "private" => 3,
+                    "universal" => {
+                        return Err(syn::Error::new_spanned(
+                            &value,
+                            "universal tags belong to the type's own `FixedTag` impl; \
+                             `class` takes `application` or `private`",
+                        ));
+                    }
+                    _ => {
+                        return Err(syn::Error::new_spanned(
+                            &value,
+                            "expected `application` or `private` (context-specific is the default)",
+                        ));
+                    }
+                };
+                class = Some((value, code));
+            }
             "default" => out.default = Some(meta.value()?.parse()?),
             "constraint" => out.constraints.push(meta.value()?.parse()?),
             "validate" => out.validate = Some(meta.value()?.parse()?),
@@ -111,6 +167,18 @@ pub fn field(attrs: &[Attribute]) -> Result<FieldAttrs> {
         }
         Ok(())
     })?;
+    if let Some((ident, code)) = class {
+        out.tagging = match out.tagging {
+            Tagging::Explicit(n, _) => Tagging::Explicit(n, code),
+            Tagging::Implicit(n, _) => Tagging::Implicit(n, code),
+            Tagging::None => {
+                return Err(syn::Error::new_spanned(
+                    ident,
+                    "`class` needs `explicit = N` or `implicit = N`",
+                ));
+            }
+        };
+    }
     match (defined_by, set) {
         (Some(field), Some(set)) => out.defined_by = Some((field, set)),
         (None, None) => {}
