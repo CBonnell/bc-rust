@@ -1,8 +1,9 @@
 use core::fmt;
 
 use super::{ContentCodec, fixed_tag};
+use crate::codec::base128;
 use crate::util::write_slice;
-use crate::{Error, Rules, Tag, ValueError, base128};
+use crate::{Error, Rules, Tag, ValueError};
 
 /// NULL.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]

@@ -1,7 +1,8 @@
 //! Identifier octets.
 
+use crate::codec::base128;
 use crate::util::insufficient;
-use crate::{Config, Error, ErrorKind, Rules, base128};
+use crate::{Config, Error, ErrorKind, Rules};
 
 /// The class of a tag, in encoding order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]

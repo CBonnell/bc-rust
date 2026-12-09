@@ -75,7 +75,7 @@ pub fn expand(
 
         impl #decode_impl #lib::DecodeValue<#lt> for #name #decode_ty #decode_where {
             fn decode_value(
-                header: &#lib::Header<#lt>,
+                header: &#lib::codec::Header<#lt>,
                 contents: &mut #lib::SliceReader<#lt>,
             ) -> ::core::result::Result<Self, #lib::Error> {
                 if !header.constructed() {
@@ -506,7 +506,7 @@ fn transparent(
 
         impl #decode_impl #lib::DecodeValue<#lt> for #name #decode_ty #decode_where {
             fn decode_value(
-                header: &#lib::Header<#lt>,
+                header: &#lib::codec::Header<#lt>,
                 contents: &mut #lib::SliceReader<#lt>,
             ) -> ::core::result::Result<Self, #lib::Error> {
                 let __asn1_inner =

@@ -5,13 +5,17 @@
 //!
 //! # Layers
 //!
+//! The crate root holds what a schema author uses: the primitives, the wrappers, the traits,
+//! [`SliceReader`], [`Config`], [`Error`] and the encoding functions. The byte-level codecs
+//! and the streaming layer have their own modules.
+//!
 //! - **Foundations**: [`Error`], [`Config`], [`Rules`].
-//! - **Codecs** ([`base128`], [`Identifier`], [`Length`], [`Header`]): pure functions over
-//!   slices that every other layer shares.
-//! - **Tokenizer** ([`Tokenizer`], [`EventSource`]): a sans-io stream of
+//! - **Codecs** ([`codec`]: [`base128`], [`Identifier`], [`Length`], [`Header`]): pure
+//!   functions over slices that every other layer shares.
+//! - **Tokenizer** ([`stream`]: [`Tokenizer`], [`EventSource`]): a sans-io stream of
 //!   header/content/end events in constant memory.
-//! - **Filters** ([`ContentValidator`], [`StringReassembler`]): optional event transformers;
-//!   [`Tokenizer::validating`] builds the standard stack in the right order.
+//! - **Filters** ([`stream`]: [`ContentValidator`], [`StringReassembler`]): optional event
+//!   transformers; [`Tokenizer::validating`] builds the standard stack in the right order.
 //! - **Primitives** ([`Int`], [`Oid`], [`BitString`], …): one type per universal primitive.
 //! - **Typed decoding** ([`SliceReader`], [`Decode`], [`Encode`]): zero-copy decoding from a
 //!   complete buffer.
@@ -116,7 +120,18 @@ mod types;
 mod util;
 mod writer;
 
-pub mod base128;
+pub mod codec;
+
+/// Layers 2, 3 and the streaming half of 6: the sans-io [`Tokenizer`], its events, the filters
+/// that validate and reassemble them, and the [`StreamEncoder`].
+///
+/// Use these to process input of any size in constant memory; for a value held whole in one
+/// slice, the typed layer at the crate root ([`SliceReader`], [`decode_from_slice`]) is simpler.
+pub mod stream {
+    pub use crate::filters::{ContentValidator, StringReassembler, ValidatingTokenizer};
+    pub use crate::stream_encoder::StreamEncoder;
+    pub use crate::tokenizer::{Event, EventSource, Step, StepKind, Tokenizer};
+}
 
 pub use collections::{
     SequenceOf, SequenceOfIter, SequenceOfRef, SetOf, SetOfIter, SetOfRef, sort_der_set_of,
@@ -127,18 +142,13 @@ pub use constraint::{
     check_alphabet, check_range, check_size,
 };
 pub use error::{Error, ErrorKind, ValueError};
-pub use filters::{ContentValidator, StringReassembler, ValidatingTokenizer};
-pub use header::{Header, HeaderParse};
-pub use identifier::{Class, Identifier, Tag};
-pub use length::Length;
+pub use identifier::{Class, Tag};
 pub use primitives::{
     Arcs, BitString, BmpString, ContentCodec, Enumerated, GeneralizedTime, Ia5String, Int,
     NamedBits, Null, NumericString, OctetString, Oid, PrintableString, RelOid, TeletexString,
     UniversalString, UtcTime, Utf8String, VisibleString, days_in_month,
 };
 pub use reader::{SliceReader, decode_from_slice};
-pub use stream_encoder::StreamEncoder;
-pub use tokenizer::{Event, EventSource, Step, StepKind, Tokenizer};
 pub use traits::{Decode, DecodeValue, Encode, EncodeValue, FixedTag, MatchTag, header_len};
 pub use types::{
     Any, Containing, DefinedBySet, Explicit, ExplicitTagged, Implicit, ImplicitTagged, SetOrder,
@@ -149,7 +159,14 @@ pub use writer::{Writer, encode_to_slice};
 #[cfg(feature = "heapless")]
 pub use writer::encode_to_heapless;
 
-pub use base128::Base128Int;
+// The paths before the `codec` and `stream` modules existed, kept for one release.
+#[doc(hidden)]
+pub use codec::{Base128Int, Header, HeaderParse, Identifier, Length, base128};
+#[doc(hidden)]
+pub use stream::{
+    ContentValidator, Event, EventSource, Step, StepKind, StreamEncoder, StringReassembler,
+    Tokenizer, ValidatingTokenizer,
+};
 
 #[cfg(feature = "derive")]
 pub use bouncycastle_asn1_derive::{Asn1, oid};

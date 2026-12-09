@@ -564,3 +564,39 @@ fn any_decode_as_reads_the_whole_tlv_at_absolute_offsets() {
         (&ErrorKind::InvalidValue(ValueError::IntegerNotMinimal), 9)
     );
 }
+
+// --- Module grouping (review R14) ---------------------------------------------------------
+
+#[test]
+fn codec_and_stream_modules_and_the_old_root_paths() {
+    use bouncycastle_asn1::codec::{Base128Int, Header, HeaderParse, Identifier, Length, base128};
+    use bouncycastle_asn1::stream::{
+        ContentValidator, Event, EventSource, Step, StepKind, StreamEncoder, StringReassembler,
+        Tokenizer, ValidatingTokenizer,
+    };
+    // The root paths are the same items, kept (hidden) for one release.
+    fn same<T>(_: Option<T>, _: Option<T>) {}
+    same::<Header<'static>>(None, None::<bouncycastle_asn1::Header<'static>>);
+    same::<HeaderParse<'static>>(None, None::<bouncycastle_asn1::HeaderParse<'static>>);
+    same::<Identifier>(None, None::<bouncycastle_asn1::Identifier>);
+    same::<Length>(None, None::<bouncycastle_asn1::Length>);
+    same::<Tokenizer>(None, None::<bouncycastle_asn1::Tokenizer>);
+    same::<ValidatingTokenizer>(None, None::<bouncycastle_asn1::ValidatingTokenizer>);
+    same::<StreamEncoder>(None, None::<bouncycastle_asn1::StreamEncoder>);
+    same::<ContentValidator<Tokenizer>>(
+        None,
+        None::<bouncycastle_asn1::ContentValidator<Tokenizer>>,
+    );
+    same::<StringReassembler<Tokenizer>>(
+        None,
+        None::<bouncycastle_asn1::StringReassembler<Tokenizer>>,
+    );
+    same::<Event<'static>>(None, None::<bouncycastle_asn1::Event<'static>>);
+    same::<Step<'static>>(None, None::<bouncycastle_asn1::Step<'static>>);
+    same::<StepKind<'static>>(None, None::<bouncycastle_asn1::StepKind<'static>>);
+    fn source<S: EventSource>() {}
+    source::<Tokenizer>();
+    fn base<T: Base128Int>() {}
+    base::<u32>();
+    assert_eq!(base128::encoded_len(300u32), bouncycastle_asn1::base128::encoded_len(300u32));
+}

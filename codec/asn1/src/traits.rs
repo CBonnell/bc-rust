@@ -16,6 +16,7 @@ use crate::{ContentCodec, Error, ErrorKind, Header, Identifier, Length, SliceRea
 /// [`Encode`] and [`MatchTag`] directly; `#[derive(Asn1)]` does all of this for you.
 ///
 /// ```
+/// use bouncycastle_asn1::codec::Header;
 /// use bouncycastle_asn1::*;
 ///
 /// /// `Pair ::= SEQUENCE { number INTEGER, flag BOOLEAN }`
