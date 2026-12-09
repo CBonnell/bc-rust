@@ -9,6 +9,22 @@ use crate::{
 /// The deepest nesting a reader accepts.
 pub(crate) const MAX_DEPTH: usize = 32;
 
+/// Decodes `input` as exactly one value of type `T` under `config`.
+///
+/// The counterpart of [`encode_to_slice`](crate::encode_to_slice): the whole of `input` must
+/// be one TLV. Error offsets are relative to the start of `input`.
+///
+/// # Errors
+///
+/// Whatever `T`'s decoder reports, and [`ErrorKind::TrailingData`] if bytes remain after the
+/// value.
+pub fn decode_from_slice<'a, T: Decode<'a>>(input: &'a [u8], config: &Config) -> Result<T, Error> {
+    let mut reader = SliceReader::new(input, config);
+    let value = reader.read::<T>()?;
+    reader.finish()?;
+    Ok(value)
+}
+
 /// Zero-copy typed decoding over a contiguous slice that holds each TLV whole.
 ///
 /// The input is usually one TLV, such as a certificate, but may be several back to back: each

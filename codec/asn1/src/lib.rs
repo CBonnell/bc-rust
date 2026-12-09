@@ -112,7 +112,7 @@ pub use primitives::{
     NamedBits, Null, NumericString, OctetString, Oid, PrintableString, RelOid, TeletexString,
     UniversalString, UtcTime, Utf8String, VisibleString, days_in_month,
 };
-pub use reader::SliceReader;
+pub use reader::{SliceReader, decode_from_slice};
 pub use stream_encoder::StreamEncoder;
 pub use tokenizer::{Event, EventSource, Step, StepKind, Tokenizer};
 pub use traits::{Decode, DecodeValue, Encode, EncodeValue, FixedTag, MatchTag, header_len};

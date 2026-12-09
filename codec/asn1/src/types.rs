@@ -57,6 +57,22 @@ impl<'a> Any<'a> {
     pub fn contents_reader(&self, config: &crate::Config) -> SliceReader<'a> {
         SliceReader::with_base(self.contents(), self.header.content_offset(), config)
     }
+
+    /// Decodes this whole TLV, header included, as a `T`: for an open type that is known to
+    /// hold a `T`.
+    ///
+    /// Error offsets are absolute, counted in the same input the `Any` was decoded from.
+    ///
+    /// # Errors
+    ///
+    /// Whatever `T`'s decoder reports, including [`ErrorKind::UnexpectedTag`] when `T` doesn't
+    /// accept this value's tag.
+    pub fn decode_as<T: Decode<'a>>(&self, config: &crate::Config) -> Result<T, Error> {
+        let mut reader = SliceReader::with_base(self.raw, self.header.offset(), config);
+        let value = reader.read::<T>()?;
+        reader.finish()?;
+        Ok(value)
+    }
 }
 
 impl<'a> Decode<'a> for Any<'a> {

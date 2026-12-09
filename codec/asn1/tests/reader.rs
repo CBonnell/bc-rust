@@ -525,3 +525,42 @@ proptest! {
         }
     }
 }
+
+// --- One-call decoding (review R5) --------------------------------------------------------
+
+#[test]
+fn decode_from_slice_reads_exactly_one_value() {
+    let five: Int = decode_from_slice(h("02 01 05"), &Config::DER).unwrap();
+    assert_eq!(five.as_bytes(), [5]);
+    let e = decode_from_slice::<Int>(h("02 01 05 00"), &Config::DER).unwrap_err();
+    assert_eq!((e.kind(), e.offset()), (&ErrorKind::TrailingData, 3));
+    let e = decode_from_slice::<Int>(h("02 02 05"), &Config::DER).unwrap_err();
+    assert_eq!(e.kind(), &ErrorKind::Truncated);
+}
+
+#[test]
+fn any_decode_as_reads_the_whole_tlv_at_absolute_offsets() {
+    // AttributeTypeAndValue { id-at-countryName, PrintableString "US" }
+    let atv: Atv = decode_from_slice(h("30 09 06 03 55 04 06 13 02 55 53"), &Config::DER).unwrap();
+    let s: PrintableString = atv.value.decode_as(&Config::DER).unwrap();
+    assert_eq!(s.as_str(), "US");
+    // The Any starts at offset 7; asking for the wrong type reports its tag there.
+    let e = atv.value.decode_as::<Int>(&Config::DER).unwrap_err();
+    assert_eq!(
+        (e.kind(), e.offset()),
+        (
+            &ErrorKind::UnexpectedTag {
+                expected: Some(Tag::INTEGER),
+                found: Tag::PRINTABLE_STRING
+            },
+            7
+        )
+    );
+    // A non-minimal INTEGER inside the Any is reported at its content offset, 9.
+    let atv: Atv = decode_from_slice(h("30 09 06 03 55 04 06 02 02 00 01"), &Config::BER).unwrap();
+    let e = atv.value.decode_as::<Int>(&Config::DER).unwrap_err();
+    assert_eq!(
+        (e.kind(), e.offset()),
+        (&ErrorKind::InvalidValue(ValueError::IntegerNotMinimal), 9)
+    );
+}
