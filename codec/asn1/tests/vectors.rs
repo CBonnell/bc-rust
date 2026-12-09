@@ -501,3 +501,19 @@ fn tagging_wrappers_for_every_class() {
     assert_eq!(Class::from_code(Class::Private.code()), Some(Class::Private));
     assert_eq!(Class::from_code(4), None);
 }
+
+#[test]
+fn any_equality_ignores_position() {
+    // The same TLV at offset 0 and at offset 2 of another input.
+    let alone = Any::from_der(h("05 00")).unwrap();
+    let mut r = SliceReader::new(h("05 00 05 00"), &Config::DER);
+    let first: Any = r.read().unwrap();
+    let second: Any = r.read().unwrap();
+    assert_eq!(second.header().offset(), 2);
+    assert_eq!(alone, second);
+    assert_eq!(first, second);
+    assert_ne!(alone, Any::from_der(h("04 00")).unwrap());
+    // BER and DER encodings of the same value differ.
+    let ber = decode_from_slice::<Any>(h("05 81 00"), &Config::BER).unwrap();
+    assert_ne!(alone, ber);
+}

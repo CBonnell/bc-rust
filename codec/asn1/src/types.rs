@@ -11,11 +11,22 @@ use crate::{
 ///
 /// Encoding writes the identifier, the minimal definite length of the contents, and the
 /// contents.
-#[derive(Clone, PartialEq, Eq, Debug)]
+///
+/// Two values are equal when their encodings ([`raw`](Any::raw)) are byte for byte equal,
+/// wherever in the input each was found.
+#[derive(Clone, Debug)]
 pub struct Any<'a> {
     header: Header<'a>,
     raw: &'a [u8],
 }
+
+impl PartialEq for Any<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.raw == other.raw
+    }
+}
+
+impl Eq for Any<'_> {}
 
 impl<'a> Any<'a> {
     pub(crate) fn new(header: Header<'a>, raw: &'a [u8]) -> Self {
