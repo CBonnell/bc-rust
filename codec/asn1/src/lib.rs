@@ -10,7 +10,8 @@
 //!   slices that every other layer shares.
 //! - **Tokenizer** ([`Tokenizer`], [`EventSource`]): a sans-io stream of
 //!   header/content/end events in constant memory.
-//! - **Filters** ([`ContentValidator`], [`StringReassembler`]): optional event transformers.
+//! - **Filters** ([`ContentValidator`], [`StringReassembler`]): optional event transformers;
+//!   [`Tokenizer::validating`] builds the standard stack in the right order.
 //! - **Primitives** ([`Int`], [`Oid`], [`BitString`], …): one type per universal primitive.
 //! - **Typed decoding** ([`SliceReader`], [`Decode`], [`Encode`]): zero-copy decoding from a
 //!   complete buffer.
@@ -103,7 +104,7 @@ pub use constraint::{
     check_alphabet, check_range, check_size,
 };
 pub use error::{Error, ErrorKind, ValueError};
-pub use filters::{ContentValidator, StringReassembler};
+pub use filters::{ContentValidator, StringReassembler, ValidatingTokenizer};
 pub use header::{Header, HeaderParse};
 pub use identifier::{Class, Identifier, Tag};
 pub use length::Length;

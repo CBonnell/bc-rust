@@ -3,10 +3,25 @@ mod common;
 use bouncycastle_asn1::*;
 use common::{Ev, hex, run};
 
-type Pipeline = StringReassembler<ContentValidator<Tokenizer<32>>>;
+// Every test here goes through the one-call stack (review R15); it is the same type as the
+// hand-built `StringReassembler<ContentValidator<Tokenizer<32>>>`.
+type Pipeline = ValidatingTokenizer;
 
 fn pipeline(config: Config) -> Pipeline {
-    StringReassembler::new(ContentValidator::new(Tokenizer::<32>::new(config)))
+    let stack: StringReassembler<ContentValidator<Tokenizer<32>>> = Tokenizer::validating(config);
+    stack
+}
+
+#[test]
+fn validating_stack_reassembles_under_ber_and_rejects_under_der() {
+    let data = hex("24 0C 04 04 01 23 45 67 04 04 89 AB CD EF");
+    let events = run(&mut Tokenizer::<8>::validating(Config::BER), &data, usize::MAX).unwrap();
+    assert_eq!(content_of(&events), hex("01 23 45 67 89 AB CD EF"));
+    let e = run(&mut Tokenizer::<8>::validating(Config::DER), &data, usize::MAX).unwrap_err();
+    assert_eq!((e.kind(), e.offset()), (&ErrorKind::ConstructedNotAllowed, 0));
+    // The validator is in the stack: a non-minimal INTEGER is rejected.
+    let e = run(&mut Tokenizer::<8>::validating(Config::BER), &hex("02 02 00 01"), 1).unwrap_err();
+    assert_eq!(e.kind(), &ErrorKind::InvalidValue(ValueError::IntegerNotMinimal));
 }
 
 fn content_of(events: &[Ev]) -> Vec<u8> {
