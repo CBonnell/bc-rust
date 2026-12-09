@@ -396,10 +396,7 @@ fn constructed_times_decode_by_copying_segments() {
     assert_eq!(dec::<Implicit<0, UtcTime>>(&implicit, &Config::BER).unwrap().0.second, 40);
     let wrong = |found| ErrorKind::UnexpectedTag { expected: Some(Tag::OCTET_STRING), found };
     let repeated = hex("37 80 17 04 39 31 30 35 17 09 30 36 32 33 34 35 34 30 5A 00 00");
-    assert_eq!(
-        dec::<UtcTime>(&repeated, &Config::BER).unwrap_err().kind(),
-        &wrong(Tag::UTC_TIME)
-    );
+    assert_eq!(dec::<UtcTime>(&repeated, &Config::BER).unwrap_err().kind(), &wrong(Tag::UTC_TIME));
     let repeated = hex("A0 80 80 04 39 31 30 35 80 09 30 36 32 33 34 35 34 30 5A 00 00");
     assert_eq!(
         dec::<Implicit<0, UtcTime>>(&repeated, &Config::BER).unwrap_err().kind(),

@@ -152,10 +152,7 @@ fn layman_guide_constructed_examples_reassemble() {
         ),
         // 5.21 UTF8String U+D55C U+AD6D U+C5B4, definite and indefinite.
         ("0C 09 ED 95 9C EA B5 AD EC 96 B4", "2C 0D 04 03 ED 95 9C 04 06 EA B5 AD EC 96 B4"),
-        (
-            "0C 09 ED 95 9C EA B5 AD EC 96 B4",
-            "2C 80 04 03 ED 95 9C 04 06 EA B5 AD EC 96 B4 00 00",
-        ),
+        ("0C 09 ED 95 9C EA B5 AD EC 96 B4", "2C 80 04 03 ED 95 9C 04 06 EA B5 AD EC 96 B4 00 00"),
         // Nested segment.
         ("0C 02 41 42", "2C 80 24 80 04 01 41 00 00 04 01 42 00 00"),
     ] {
