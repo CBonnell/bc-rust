@@ -57,6 +57,7 @@ pub struct ContainerAttrs {
     pub extensible: bool,
     pub constraints: Vec<LitStr>,
     pub validate: Option<Path>,
+    pub check: Option<Path>,
     /// Tolerances every field that can carry them gets, with the attribute's span.
     pub tolerate: Option<(proc_macro2::Span, Vec<Tolerance>)>,
 }
@@ -66,6 +67,7 @@ pub struct FieldAttrs {
     pub default: Option<Expr>,
     pub constraints: Vec<LitStr>,
     pub validate: Option<Path>,
+    pub check: Option<Path>,
     pub der: bool,
     pub tolerate: Vec<Tolerance>,
     /// `tolerate(none)`: the container's tolerances don't apply to this field.
@@ -80,6 +82,7 @@ impl Default for FieldAttrs {
             default: None,
             constraints: Vec::new(),
             validate: None,
+            check: None,
             der: false,
             tolerate: Vec::new(),
             tolerate_none: false,
@@ -141,6 +144,7 @@ pub fn container(attrs: &[Attribute]) -> Result<ContainerAttrs> {
             "extensible" => out.extensible = true,
             "constraint" => out.constraints.push(meta.value()?.parse()?),
             "validate" => out.validate = Some(meta.value()?.parse()?),
+            "check" => out.check = Some(meta.value()?.parse()?),
             "tolerate" => {
                 let span = meta.path.span();
                 let (list, _) = tolerances(&meta, false)?;
@@ -188,6 +192,7 @@ pub fn field(attrs: &[Attribute]) -> Result<FieldAttrs> {
             "default" => out.default = Some(meta.value()?.parse()?),
             "constraint" => out.constraints.push(meta.value()?.parse()?),
             "validate" => out.validate = Some(meta.value()?.parse()?),
+            "check" => out.check = Some(meta.value()?.parse()?),
             "der" => out.der = true,
             "tolerate" => {
                 let (list, none) = tolerances(&meta, true)?;

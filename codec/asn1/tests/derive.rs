@@ -663,3 +663,51 @@ fn container_tolerances_apply_to_every_field_that_can_carry_them() {
     assert_eq!(set.rdn.len(), 2);
     assert_eq!(kind(dec::<LenientSet>(unsorted, &Config::DER)), (ErrorKind::SetOfNotSorted, 9));
 }
+
+// --- `check` hooks (review R8) ------------------------------------------------------------
+
+fn not_null_tagged(v: &Checked) -> Result<(), ErrorKind> {
+    if v.n == 0 {
+        Err(ErrorKind::UnexpectedTag { expected: Some(Tag::INTEGER), found: Tag::NULL })
+    } else {
+        Ok(())
+    }
+}
+
+fn odd(v: &u8) -> Result<(), ErrorKind> {
+    if v % 2 == 1 { Ok(()) } else { Err(ErrorKind::InvalidValue(ValueError::IntegerOutOfRange)) }
+}
+
+fn small(v: &u8) -> bool {
+    *v < 100
+}
+
+#[derive(Asn1, Debug, PartialEq)]
+#[asn1(check = not_null_tagged)]
+struct Checked {
+    n: u8,
+    #[asn1(validate = small, check = odd)]
+    m: u8,
+}
+
+#[test]
+fn check_hooks_report_their_own_error_kind() {
+    let ok = leak(hex("30 06 02 01 01 02 01 03"));
+    assert_eq!(dec::<Checked>(ok, &Config::DER).unwrap(), Checked { n: 1, m: 3 });
+    assert_eq!(enc(&Checked { n: 1, m: 3 }).unwrap(), ok);
+
+    // Type-level: the kind the hook returns, at the struct's offset on decode and 0 on encode.
+    let unexpected = ErrorKind::UnexpectedTag { expected: Some(Tag::INTEGER), found: Tag::NULL };
+    assert_eq!(
+        kind(dec::<Checked>(h("30 06 02 01 00 02 01 03"), &Config::DER)),
+        (unexpected.clone(), 0)
+    );
+    assert_eq!(kind(enc(&Checked { n: 0, m: 3 })), (unexpected, 0));
+
+    // Field-level: at the field's offset, after `validate`.
+    let even = ErrorKind::InvalidValue(ValueError::IntegerOutOfRange);
+    assert_eq!(kind(dec::<Checked>(h("30 06 02 01 01 02 01 04"), &Config::DER)), (even.clone(), 5));
+    assert_eq!(kind(enc(&Checked { n: 1, m: 4 })), (even, 0));
+    let big = kind(dec::<Checked>(h("30 06 02 01 01 02 01 65"), &Config::DER));
+    assert_eq!(big, (ErrorKind::ConstraintViolated, 5));
+}

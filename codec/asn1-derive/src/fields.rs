@@ -99,14 +99,14 @@ impl FieldInfo {
         self.attrs.tolerate.contains(&Tolerance::EncodedDefault)
     }
 
-    /// Statements that return `ConstraintViolated` unless the field's constraints and
-    /// `validate` hook hold for `value`, a reference expression.
-    pub fn checks(&self, value: &TokenStream, on_error: &TokenStream) -> Result<TokenStream> {
-        let mut conditions = crate::constraint::check_expr(&self.attrs.constraints, value)?;
-        if let Some(path) = &self.attrs.validate {
-            conditions.push(quote!(#path(#value)));
-        }
-        Ok(quote! { #( if !(#conditions) { return Err(#on_error); } )* })
+    /// Statements that return an error at `offset` unless the field's constraints, `validate`
+    /// hook and `check` hook hold for `value`, a reference expression.
+    pub fn checks(&self, value: &TokenStream, offset: &TokenStream) -> Result<TokenStream> {
+        let conditions = crate::constraint::check_expr(&self.attrs.constraints, value)?;
+        let on_error = crate::error_kind(quote!(ConstraintViolated), offset.clone());
+        let hooks =
+            crate::hooks(self.attrs.validate.as_ref(), self.attrs.check.as_ref(), value, offset);
+        Ok(quote! { #( if !(#conditions) { return Err(#on_error); } )* #hooks })
     }
 }
 

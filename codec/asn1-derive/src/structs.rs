@@ -52,11 +52,12 @@ pub fn expand(
         sequence_decode(&infos, extensible)?
     };
     let construct = construct(name, &data.fields, &infos);
-    let validate_decode = attrs.validate.as_ref().map(|path| {
-        quote! { if !#path(&__asn1_value) {
-            return Err(#lib::Error::new(#lib::ErrorKind::ConstraintViolated, header.offset()));
-        } }
-    });
+    let validate_decode = crate::hooks(
+        attrs.validate.as_ref(),
+        attrs.check.as_ref(),
+        &quote!(&__asn1_value),
+        &quote!(header.offset()),
+    );
     let const_checks = if input.generics.type_params().next().is_none() {
         static_checks(&infos, attrs.set)
     } else {
@@ -160,11 +161,11 @@ fn field_value(f: &FieldInfo) -> syn::Result<TokenStream> {
     if f.unknown {
         return Ok(quote!(let #bind = contents.read_unknown()?;));
     }
-    let on_error = error_kind(quote!(ConstraintViolated), quote!(__asn1_start));
+    let offset = quote!(__asn1_start);
     let value = if f.optional {
         let read = f.wrap_read(quote!(contents.read_optional::<#wire>()));
         let unwrapped = f.unwrap(quote!(__asn1_w));
-        let checks = f.checks(&quote!(__asn1_v), &on_error)?;
+        let checks = f.checks(&quote!(__asn1_v), &offset)?;
         quote! {
             let __asn1_read: ::core::option::Option<#wire> = #read?;
             let #bind = __asn1_read.map(|__asn1_w| #unwrapped);
@@ -174,7 +175,7 @@ fn field_value(f: &FieldInfo) -> syn::Result<TokenStream> {
         let ty = &f.value_ty;
         let read = f.wrap_read(quote!(contents.read_optional::<#wire>()));
         let unwrapped = f.unwrap(quote!(__asn1_w));
-        let checks = f.checks(&quote!(&#bind), &on_error)?;
+        let checks = f.checks(&quote!(&#bind), &offset)?;
         let tolerated = if f.tolerates_encoded_default() {
             quote! {
                 if contents.config().tolerances().contains(#lib::Tolerance::EncodedDefault) {
@@ -205,7 +206,7 @@ fn field_value(f: &FieldInfo) -> syn::Result<TokenStream> {
         let ty = &f.value_ty;
         let read = f.wrap_read(quote!(contents.read::<#wire>()));
         let unwrapped = f.unwrap(quote!(__asn1_w));
-        let checks = f.checks(&quote!(&#bind), &on_error)?;
+        let checks = f.checks(&quote!(&#bind), &offset)?;
         quote! {
             let __asn1_w: #wire = #read?;
             let #bind: #ty = #unwrapped;
@@ -289,16 +290,16 @@ fn set_decode(infos: &[FieldInfo], extensible: bool) -> Result<TokenStream> {
         let bind = &f.bind;
         let ty = &f.ty;
         let unwrapped = f.unwrap(quote!(__asn1_w));
-        let on_error = error_kind(quote!(ConstraintViolated), quote!(header.offset()));
+        let offset = quote!(header.offset());
         let missing = quote!(#lib::Error::new(#lib::ErrorKind::Truncated, contents.offset()));
         if f.optional {
-            let checks = f.checks(&quote!(__asn1_v), &on_error)?;
+            let checks = f.checks(&quote!(__asn1_v), &offset)?;
             Ok(quote! {
                 let #bind: #ty = #slot.map(|__asn1_w| #unwrapped);
                 if let ::core::option::Option::Some(__asn1_v) = &#bind { #checks }
             })
         } else if let Some(default) = &f.attrs.default {
-            let checks = f.checks(&quote!(&#bind), &on_error)?;
+            let checks = f.checks(&quote!(&#bind), &offset)?;
             let vt = &f.value_ty;
             let encoded = if f.tolerates_encoded_default() {
                 quote! {
@@ -324,7 +325,7 @@ fn set_decode(infos: &[FieldInfo], extensible: bool) -> Result<TokenStream> {
                 #checks
             })
         } else {
-            let checks = f.checks(&quote!(&#bind), &on_error)?;
+            let checks = f.checks(&quote!(&#bind), &offset)?;
             Ok(quote! {
                 let __asn1_w = #slot.ok_or(#missing)?;
                 let #bind: #ty = #unwrapped;
@@ -388,20 +389,23 @@ fn encode_bodies(
     attrs: &ContainerAttrs,
 ) -> Result<(TokenStream, TokenStream)> {
     let lib = library();
-    let on_error = error_kind(quote!(ConstraintViolated), quote!(0));
+    let offset = quote!(0);
     let mut checks = TokenStream::new();
     for f in infos.iter().filter(|f| !f.unknown) {
         let m = &f.member;
-        let c = f.checks(&quote!(__asn1_v), &on_error)?;
+        let c = f.checks(&quote!(__asn1_v), &offset)?;
         checks.extend(if f.optional {
             quote!( if let ::core::option::Option::Some(__asn1_v) = &self.#m { #c } )
         } else {
             quote!({ let __asn1_v = &self.#m; #c })
         });
     }
-    if let Some(path) = &attrs.validate {
-        checks.extend(quote!( if !#path(self) { return Err(#on_error); } ));
-    }
+    checks.extend(crate::hooks(
+        attrs.validate.as_ref(),
+        attrs.check.as_ref(),
+        &quote!(self),
+        &offset,
+    ));
     let lens = infos.iter().map(|f| {
         let (len, _) = wrapper_calls(f, &quote!(__asn1_v));
         when_present(f, &quote!( __asn1_len = __asn1_len.saturating_add(#len); ))
@@ -476,12 +480,14 @@ fn transparent(
     let on_encode = error_kind(quote!(ConstraintViolated), quote!(0));
     let decode_checks = crate::constraint::check_expr(&attrs.constraints, &quote!(&__asn1_inner))?;
     let encode_checks = crate::constraint::check_expr(&attrs.constraints, &quote!(&self.#member))?;
-    let validate_decode = attrs
-        .validate
-        .as_ref()
-        .map(|path| quote!( if !#path(&__asn1_self) { return Err(#on_decode); } ));
+    let validate_decode = crate::hooks(
+        attrs.validate.as_ref(),
+        attrs.check.as_ref(),
+        &quote!(&__asn1_self),
+        &quote!(header.offset()),
+    );
     let validate_encode =
-        attrs.validate.as_ref().map(|path| quote!( if !#path(self) { return Err(#on_encode); } ));
+        crate::hooks(attrs.validate.as_ref(), attrs.check.as_ref(), &quote!(self), &quote!(0));
 
     let decode_gen = Gen::decode(input);
     let plain_gen = Gen::plain(input);
