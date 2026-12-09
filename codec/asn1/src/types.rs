@@ -99,8 +99,8 @@ impl MatchTag for Any<'_> {
 }
 
 impl Encode for Any<'_> {
-    fn encoded_len(&self) -> Result<u64, Error> {
-        let len = saturating_to_u64(self.contents().len());
+    fn encoded_len(&self) -> Result<usize, Error> {
+        let len = self.contents().len();
         Ok(header_len(self.tag(), self.constructed(), len).saturating_add(len))
     }
 
@@ -132,7 +132,7 @@ macro_rules! explicit_impls {
         }
 
         impl<$($param)*, T: Encode> EncodeValue for $name<$($arg)*, T> {
-            fn value_len(&self) -> Result<u64, Error> {
+            fn value_len(&self) -> Result<usize, Error> {
                 self.0.encoded_len()
             }
 
@@ -144,14 +144,15 @@ macro_rules! explicit_impls {
         impl<$($param)*, T: Encode> $name<$($arg)*, T> {
             /// The encoded length of `inner` wrapped in this tag, without constructing the
             /// wrapper.
-            pub fn encoded_len_of(inner: &T) -> Result<u64, Error> {
+            pub fn encoded_len_of(inner: &T) -> Result<usize, Error> {
                 let len = inner.encoded_len()?;
                 Ok(header_len(Self::TAG, true, len).saturating_add(len))
             }
 
             /// Writes `inner` wrapped in this tag, without constructing the wrapper.
             pub fn encode_of(inner: &T, w: &mut Writer<'_>) -> Result<(), Error> {
-                w.write_header(Identifier { tag: Self::TAG, constructed: true }, inner.encoded_len()?)?;
+                let len = saturating_to_u64(inner.encoded_len()?);
+                w.write_header(Identifier { tag: Self::TAG, constructed: true }, len)?;
                 inner.encode(w)
             }
         }
@@ -176,7 +177,7 @@ macro_rules! implicit_impls {
         }
 
         impl<$($param)*, T: EncodeValue> EncodeValue for $name<$($arg)*, T> {
-            fn value_len(&self) -> Result<u64, Error> {
+            fn value_len(&self) -> Result<usize, Error> {
                 self.0.value_len()
             }
 
@@ -188,7 +189,7 @@ macro_rules! implicit_impls {
         impl<$($param)*, T: FixedTag + EncodeValue> $name<$($arg)*, T> {
             /// The encoded length of `inner` retagged with this tag, without constructing the
             /// wrapper.
-            pub fn encoded_len_of(inner: &T) -> Result<u64, Error> {
+            pub fn encoded_len_of(inner: &T) -> Result<usize, Error> {
                 let len = inner.value_len()?;
                 Ok(header_len(Self::TAG, T::CONSTRUCTED, len).saturating_add(len))
             }
@@ -196,7 +197,7 @@ macro_rules! implicit_impls {
             /// Writes `inner` retagged with this tag, without constructing the wrapper.
             pub fn encode_of(inner: &T, w: &mut Writer<'_>) -> Result<(), Error> {
                 let id = Identifier { tag: Self::TAG, constructed: T::CONSTRUCTED };
-                w.write_header(id, inner.value_len()?)?;
+                w.write_header(id, saturating_to_u64(inner.value_len()?))?;
                 inner.encode_value(w)
             }
         }
@@ -269,7 +270,7 @@ impl<T: FixedTag> FixedTag for WithRaw<'_, T> {
 }
 
 impl<T: Encode> Encode for WithRaw<'_, T> {
-    fn encoded_len(&self) -> Result<u64, Error> {
+    fn encoded_len(&self) -> Result<usize, Error> {
         self.value.encoded_len()
     }
 
@@ -344,8 +345,8 @@ impl<'a> Iterator for UnknownIter<'a> {
 }
 
 impl Encode for Unknown<'_> {
-    fn encoded_len(&self) -> Result<u64, Error> {
-        self.iter().try_fold(0u64, |sum, any| Ok(sum.saturating_add(any?.encoded_len()?)))
+    fn encoded_len(&self) -> Result<usize, Error> {
+        self.iter().try_fold(0usize, |sum, any| Ok(sum.saturating_add(any?.encoded_len()?)))
     }
 
     fn encode(&self, w: &mut Writer<'_>) -> Result<(), Error> {
@@ -397,7 +398,7 @@ impl<'a, T: Decode<'a>> DecodeValue<'a> for Containing<'a, T> {
 }
 
 impl<T: Encode> EncodeValue for Containing<'_, T> {
-    fn value_len(&self) -> Result<u64, Error> {
+    fn value_len(&self) -> Result<usize, Error> {
         self.value.encoded_len()
     }
 

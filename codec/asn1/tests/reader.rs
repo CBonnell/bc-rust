@@ -22,7 +22,7 @@ impl<'a> DecodeValue<'a> for Atv<'a> {
 }
 
 impl EncodeValue for Atv<'_> {
-    fn value_len(&self) -> Result<u64, Error> {
+    fn value_len(&self) -> Result<usize, Error> {
         Ok(self.oid.encoded_len()? + self.value.encoded_len()?)
     }
     fn encode_value(&self, w: &mut Writer<'_>) -> Result<(), Error> {
@@ -52,7 +52,7 @@ fn dec<'a, T: Decode<'a>>(bytes: &'a [u8], config: &Config) -> Result<T, Error> 
 }
 
 fn enc<T: Encode>(v: &T) -> Vec<u8> {
-    let mut buf = vec![0u8; usize::try_from(v.encoded_len().unwrap()).unwrap()];
+    let mut buf = vec![0u8; v.encoded_len().unwrap()];
     encode_to_slice(v, &mut buf).unwrap().to_vec()
 }
 

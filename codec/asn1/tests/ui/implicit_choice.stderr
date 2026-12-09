@@ -83,7 +83,7 @@ note: required by a bound in `Implicit::<N, T>::encoded_len_of`
   |         impl<$($param)*, T: FixedTag + EncodeValue> $name<$($arg)*, T> {
   |                             ^^^^^^^^ required by this bound in `Implicit::<N, T>::encoded_len_of`
 ...
-  |             pub fn encoded_len_of(inner: &T) -> Result<u64, Error> {
+  |             pub fn encoded_len_of(inner: &T) -> Result<usize, Error> {
 ...
   | implicit_impls!(Implicit [const N: u32] [N] Tag { class: Class::ContextSpecific, number: N });
   | --------------------------------------------------------------------------------------------- in this macro invocation
@@ -117,7 +117,7 @@ note: required by a bound in `Implicit::<N, T>::encoded_len_of`
   |         impl<$($param)*, T: FixedTag + EncodeValue> $name<$($arg)*, T> {
   |                                        ^^^^^^^^^^^ required by this bound in `Implicit::<N, T>::encoded_len_of`
 ...
-  |             pub fn encoded_len_of(inner: &T) -> Result<u64, Error> {
+  |             pub fn encoded_len_of(inner: &T) -> Result<usize, Error> {
 ...
   | implicit_impls!(Implicit [const N: u32] [N] Tag { class: Class::ContextSpecific, number: N });
   | --------------------------------------------------------------------------------------------- in this macro invocation

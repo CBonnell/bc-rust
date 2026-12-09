@@ -81,7 +81,7 @@ pub fn expand(
         }
 
         impl #plain_impl #lib::EncodeValue for #name #plain_ty #plain_where {
-            fn value_len(&self) -> ::core::result::Result<u64, #lib::Error> {
+            fn value_len(&self) -> ::core::result::Result<usize, #lib::Error> {
                 #len_body
             }
 
@@ -397,11 +397,11 @@ fn encode_bodies(
     }
     let lens = infos.iter().map(|f| {
         let (len, _) = wrapper_calls(f, &quote!(__asn1_v));
-        when_present(f, &quote!( __asn1_len += #len; ))
+        when_present(f, &quote!( __asn1_len = __asn1_len.saturating_add(#len); ))
     });
     let len_body = quote! {
         #checks
-        let mut __asn1_len = 0u64;
+        let mut __asn1_len = 0usize;
         #( #lens )*
         Ok(__asn1_len)
     };
@@ -506,7 +506,7 @@ fn transparent(
         }
 
         impl #plain_impl #lib::EncodeValue for #name #plain_ty #encode_where {
-            fn value_len(&self) -> ::core::result::Result<u64, #lib::Error> {
+            fn value_len(&self) -> ::core::result::Result<usize, #lib::Error> {
                 #( if !(#encode_checks) { return Err(#on_encode); } )*
                 #validate_encode
                 #lib::EncodeValue::value_len(&self.#member)

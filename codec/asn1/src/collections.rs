@@ -112,8 +112,9 @@ macro_rules! lazy_collection {
         }
 
         impl<'a, T: Decode<'a> + Encode> EncodeValue for $name<'a, T> {
-            fn value_len(&self) -> Result<u64, Error> {
-                self.iter().try_fold(0u64, |sum, item| Ok(sum.saturating_add(item?.encoded_len()?)))
+            fn value_len(&self) -> Result<usize, Error> {
+                self.iter()
+                    .try_fold(0usize, |sum, item| Ok(sum.saturating_add(item?.encoded_len()?)))
             }
 
             fn encode_value(&self, w: &mut Writer<'_>) -> Result<(), Error> {
@@ -218,10 +219,10 @@ macro_rules! slice_collection {
         }
 
         impl<T: Encode> EncodeValue for $name<'_, T> {
-            fn value_len(&self) -> Result<u64, Error> {
+            fn value_len(&self) -> Result<usize, Error> {
                 self.0
                     .iter()
-                    .try_fold(0u64, |sum, item| Ok(sum.saturating_add(item.encoded_len()?)))
+                    .try_fold(0usize, |sum, item| Ok(sum.saturating_add(item.encoded_len()?)))
             }
 
             fn encode_value(&self, w: &mut Writer<'_>) -> Result<(), Error> {
@@ -261,8 +262,7 @@ slice_collection!(
 pub fn sort_der_set_of<T: Encode>(items: &mut [T], scratch: &mut [u8]) -> Result<(), Error> {
     let mut largest = 0usize;
     for item in items.iter() {
-        let len = usize::try_from(item.encoded_len()?).map_err(|_| insufficient(usize::MAX, 0))?;
-        largest = largest.max(len);
+        largest = largest.max(item.encoded_len()?);
     }
     let required = largest.saturating_mul(2);
     if scratch.len() < required {
@@ -306,7 +306,7 @@ mod alloc_impls {
     }
 
     impl<T: Encode> EncodeValue for Vec<T> {
-        fn value_len(&self) -> Result<u64, Error> {
+        fn value_len(&self) -> Result<usize, Error> {
             SequenceOfRef(self.as_slice()).value_len()
         }
 
@@ -344,7 +344,7 @@ mod heapless_impls {
     }
 
     impl<T: Encode, const N: usize> EncodeValue for heapless::Vec<T, N> {
-        fn value_len(&self) -> Result<u64, Error> {
+        fn value_len(&self) -> Result<usize, Error> {
             SequenceOfRef(self.as_slice()).value_len()
         }
 

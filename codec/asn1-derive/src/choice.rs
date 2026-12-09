@@ -174,7 +174,7 @@ pub fn expand(
         }
 
         impl #plain_impl #lib::Encode for #name #plain_ty #plain_where {
-            fn encoded_len(&self) -> ::core::result::Result<u64, #lib::Error> {
+            fn encoded_len(&self) -> ::core::result::Result<usize, #lib::Error> {
                 match self { #( #len_arms )* }
             }
 

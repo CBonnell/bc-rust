@@ -42,8 +42,8 @@ impl<'b> Writer<'b> {
     /// # Errors
     ///
     /// [`ErrorKind::InsufficientSize`](crate::ErrorKind::InsufficientSize).
-    pub fn write_header_of<T: FixedTag>(&mut self, len: u64) -> Result<(), Error> {
-        self.write_header(Identifier::of::<T>(), len)
+    pub fn write_header_of<T: FixedTag>(&mut self, len: usize) -> Result<(), Error> {
+        self.write_header(Identifier::of::<T>(), saturating_to_u64(len))
     }
 
     /// Writes `bytes`.
@@ -100,7 +100,6 @@ pub fn encode_to_slice<'b, T: Encode + ?Sized>(
     out: &'b mut [u8],
 ) -> Result<&'b [u8], Error> {
     let len = value.encoded_len()?;
-    let len = usize::try_from(len).map_err(|_| insufficient(usize::MAX, 0))?;
     let dst = out.get_mut(..len).ok_or_else(|| insufficient(len, 0))?;
     let mut writer = Writer::new(dst);
     value.encode(&mut writer)?;
@@ -124,7 +123,6 @@ pub fn encode_to_heapless<T: Encode + ?Sized, const N: usize>(
     value: &T,
 ) -> Result<heapless::Vec<u8, N>, Error> {
     let len = value.encoded_len()?;
-    let len = usize::try_from(len).map_err(|_| insufficient(usize::MAX, 0))?;
     let mut out = heapless::Vec::new();
     out.resize(len, 0).map_err(|_| insufficient(len, 0))?;
     encode_to_slice(value, &mut out)?;

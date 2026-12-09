@@ -11,7 +11,7 @@ fn dec<'a, T: Decode<'a>>(bytes: &'a [u8], config: &Config) -> Result<T, Error> 
 }
 
 fn enc<T: Encode>(v: &T) -> Vec<u8> {
-    let n = usize::try_from(v.encoded_len().unwrap()).unwrap();
+    let n = v.encoded_len().unwrap();
     let mut buf = vec![0u8; n];
     encode_to_slice(v, &mut buf).unwrap().to_vec()
 }
