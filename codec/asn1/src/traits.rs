@@ -7,13 +7,9 @@ use crate::{ContentCodec, Error, ErrorKind, Header, Identifier, Length, SliceRea
 ///
 /// # Implementing a type by hand
 ///
-/// A hand-written SEQUENCE, SET or primitive implements three traits: `FixedTag` (its tag),
-/// [`DecodeValue`] (its contents) and [`EncodeValue`] (its contents). The blanket impls supply
-/// the rest: [`Decode`] and [`Encode`] (header plus contents), [`MatchTag`] (for OPTIONAL and
-/// CHOICE dispatch) and [`StaticTags`](crate::StaticTags) (for the derive's compile-time
-/// ambiguity checks). A primitive implements [`ContentCodec`] instead of the two value traits,
-/// and gets those from blankets too. A CHOICE has no single tag, so it implements [`Decode`],
-/// [`Encode`] and [`MatchTag`] directly; `#[derive(Asn1)]` does all of this for you.
+/// Implement `FixedTag`, [`DecodeValue`] and [`EncodeValue`] (or [`ContentCodec`] for a
+/// primitive); blanket impls provide the rest. A CHOICE implements [`Decode`], [`Encode`] and
+/// [`MatchTag`] instead.
 ///
 /// ```
 /// use bouncycastle_asn1::codec::Header;
@@ -47,7 +43,6 @@ use crate::{ContentCodec, Error, ErrorKind, Header, Identifier, Length, SliceRea
 ///     }
 /// }
 ///
-/// // `Decode` and `Encode` come from the blanket impls.
 /// let der = [0x30, 0x06, 0x02, 0x01, 0x05, 0x01, 0x01, 0xFF];
 /// let pair: Pair = decode_from_slice(&der, &Config::DER)?;
 /// assert_eq!(pair.number.as_bytes(), [5]);
@@ -63,16 +58,12 @@ pub trait FixedTag {
 
 /// Decides, from a tag alone, whether a type would decode a value; used for OPTIONAL, DEFAULT
 /// and CHOICE dispatch.
-///
-/// Every [`FixedTag`] type gets this from a blanket impl; only a CHOICE implements it by hand.
 pub trait MatchTag {
     /// Whether a value tagged `tag` can be decoded as this type.
     fn matches_tag(tag: Tag) -> bool;
 }
 
 /// Decodes a value from its contents only, which enables IMPLICIT tagging.
-///
-/// One of the three traits a hand-written type implements; see [`FixedTag`].
 pub trait DecodeValue<'a>: Sized {
     /// Decodes from `contents`, a reader over exactly the contents of the value whose header
     /// is `header`. It shares the parent's configuration and deviation record.
@@ -80,17 +71,12 @@ pub trait DecodeValue<'a>: Sized {
 }
 
 /// Decodes a whole TLV.
-///
-/// A [`FixedTag`] + [`DecodeValue`] type gets this from a blanket impl; only a CHOICE or an
-/// open type implements it by hand. See [`FixedTag`].
 pub trait Decode<'a>: Sized {
     /// Reads one value from `r`.
     fn decode(r: &mut SliceReader<'a>) -> Result<Self, Error>;
 }
 
 /// Encodes a value's contents only.
-///
-/// One of the three traits a hand-written type implements; see [`FixedTag`].
 pub trait EncodeValue {
     /// The number of content octets.
     fn value_len(&self) -> Result<usize, Error>;
@@ -99,9 +85,6 @@ pub trait EncodeValue {
 }
 
 /// Encodes a whole TLV as DER.
-///
-/// A [`FixedTag`] + [`EncodeValue`] type gets this from a blanket impl; only a CHOICE or an
-/// open type implements it by hand. See [`FixedTag`].
 pub trait Encode {
     /// The total encoded length, header included.
     fn encoded_len(&self) -> Result<usize, Error>;

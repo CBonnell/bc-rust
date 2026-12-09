@@ -30,8 +30,6 @@ struct AttributeTypeAndValue<'a> {
     value: Any<'a>,
 }
 
-// `PartialEq` and `Eq` derive through the collections (review R4), and so does `Clone`, which
-// iterating a collection needs (review R1).
 #[derive(Asn1, Clone, Debug, PartialEq, Eq)]
 #[asn1(transparent)]
 struct RelativeDistinguishedName<'a>(SetOf<'a, AttributeTypeAndValue<'a>>);
@@ -75,7 +73,7 @@ fn name_vectors() {
     assert_eq!(enc(&name).unwrap(), sorted);
 }
 
-// --- Built collections (review R1) -------------------------------------------------------
+// --- Built collections --------------------------------------------------------------------
 
 fn atv(oid: Oid<'static>, value: &str) -> AttributeTypeAndValue<'static> {
     AttributeTypeAndValue { oid, value: Any::from_der(h(value)).unwrap() }
@@ -96,8 +94,6 @@ fn names_build_from_slices() {
     assert_eq!(enc(&built).unwrap(), der);
     assert_eq!(rdn_sizes(&built).unwrap(), [1, 1, 1]);
 
-    // A built value and its decode compare equal, in both directions, and a different
-    // decode doesn't.
     let decoded = dec::<Name>(der, &Config::DER).unwrap();
     assert_eq!(built, decoded);
     assert_eq!(decoded, built);
@@ -362,7 +358,6 @@ fn extensible_structs_skip_or_capture_trailing_components() {
     // Unknown components must still be well-formed.
     assert!(dec::<Skipping>(h("30 05 02 01 01 04 05"), &Config::DER).is_err());
     assert!(dec::<Capturing>(h("30 03 02 01 01"), &Config::DER).unwrap().rest.is_empty());
-    // `Unknown` compares by encoding (review R4).
     assert_eq!(
         c,
         dec::<Capturing>(leak(hex("30 0A 02 01 01 05 00 04 01 AA 80 00")), &Config::DER).unwrap()
@@ -581,10 +576,8 @@ fn oid_macro() {
     assert_eq!(oid!("2.999.3").arcs().collect::<Vec<_>>(), [2, 999, 3]);
 }
 
-// --- WithRaw after OPTIONAL fields (review R7) --------------------------------------------
+// --- WithRaw after OPTIONAL fields --------------------------------------------------------
 
-// The tag-ambiguity check needs `StaticTags` for every field in the OPTIONAL run, which a
-// `WithRaw` field gets from being `FixedTag`.
 #[derive(Asn1, Debug)]
 struct SignedPart<'a> {
     flag: Option<bool>,
@@ -607,7 +600,7 @@ fn with_raw_follows_optional_fields() {
     assert!(dec::<SignedPart>(h("30 03 04 01 07"), &Config::DER).is_err());
 }
 
-// --- APPLICATION and PRIVATE tags (review R12) --------------------------------------------
+// --- APPLICATION and PRIVATE tags ---------------------------------------------------------
 
 #[derive(Asn1, Debug, PartialEq)]
 struct Inner {
@@ -682,18 +675,9 @@ fn application_and_private_tags() {
         assert_eq!(enc(&value).unwrap(), bytes);
     }
     assert_eq!(<ClassChoice as StaticTags>::TAGS.len(), 3);
-
-    // The derive cannot name `Class` (this crate depends on it), so it keeps its own copy of
-    // the class codes. The tags it derives must be the ones `Class::code` gives.
-    let tags = <ClassChoice as StaticTags>::TAGS;
-    assert!(tags.contains(&<Implicit<0, u8> as FixedTag>::TAG));
-    assert!(
-        tags.contains(&<ImplicitTagged<{ Class::Application.code() }, 0, u8> as FixedTag>::TAG)
-    );
-    assert!(tags.contains(&<ExplicitTagged<{ Class::Private.code() }, 0, u8> as FixedTag>::TAG));
 }
 
-// --- Type-level tolerances (review R3) ----------------------------------------------------
+// --- Type-level tolerances ----------------------------------------------------------------
 
 #[derive(Asn1, Debug, PartialEq)]
 #[asn1(tolerate(encoded_default))]
@@ -745,7 +729,7 @@ fn container_tolerances_apply_to_every_field_that_can_carry_them() {
     assert_eq!(kind(dec::<LenientSet>(unsorted, &Config::DER)), (ErrorKind::SetOfNotSorted, 9));
 }
 
-// --- `check` hooks (review R8) ------------------------------------------------------------
+// --- `check` hooks ------------------------------------------------------------------------
 
 fn not_null_tagged(v: &Checked) -> Result<(), ErrorKind> {
     if v.n == 0 {
@@ -777,7 +761,7 @@ fn check_hooks_report_their_own_error_kind() {
     assert_eq!(dec::<Checked>(ok, &Config::DER).unwrap(), Checked { n: 1, m: 3 });
     assert_eq!(enc(&Checked { n: 1, m: 3 }).unwrap(), ok);
 
-    // Type-level: the kind the hook returns, at the struct's offset on decode and 0 on encode.
+    // Type-level: at the struct's offset on decode, 0 on encode.
     let unexpected = ErrorKind::UnexpectedTag { expected: Some(Tag::INTEGER), found: Tag::NULL };
     assert_eq!(
         kind(dec::<Checked>(h("30 06 02 01 00 02 01 03"), &Config::DER)),

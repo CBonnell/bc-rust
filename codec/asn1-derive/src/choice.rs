@@ -75,8 +75,7 @@ pub fn expand(
     if attrs.extensible && !alts.iter().any(|a| a.unknown) {
         return Err(syn::Error::new_spanned(
             &input.ident,
-            "an extensible CHOICE needs a catch-all variant named `Unknown` holding an `Any`, \
-             such as `Unknown(Any<'a>)`, which receives unknown alternatives",
+            "an extensible CHOICE needs an `Unknown(Any<'a>)` variant",
         ));
     }
     let name = &input.ident;

@@ -9,10 +9,7 @@ use crate::{
 /// The deepest nesting a reader accepts.
 pub(crate) const MAX_DEPTH: usize = 32;
 
-/// Decodes `input` as exactly one value of type `T` under `config`.
-///
-/// The counterpart of [`encode_to_slice`](crate::encode_to_slice): the whole of `input` must
-/// be one TLV. Error offsets are relative to the start of `input`.
+/// Decodes `input` as exactly one `T`.
 ///
 /// # Errors
 ///

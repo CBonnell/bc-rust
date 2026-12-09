@@ -79,36 +79,12 @@ fn for_each_decoded<'a, T: Decode<'a>>(
     Ok(())
 }
 
-/// Whether the elements in `reader` decode to exactly `items`, in order.
-fn decoded_equal<'a, T: Decode<'a> + PartialEq>(reader: &SliceReader<'a>, items: &[T]) -> bool {
-    let mut expected = items.iter();
-    let all_match = for_each_decoded(reader, |item: T| match expected.next() {
-        Some(e) if *e == item => Ok(()),
-        _ => Err(Error::new(ErrorKind::InvalidState, 0)),
-    });
-    all_match.is_ok() && expected.next().is_none()
-}
-
 macro_rules! collection {
     ($name:ident, $iter:ident, $tag:expr, $ordered:expr, $doc:literal) => {
         #[doc = $doc]
         ///
-        /// # Two forms
-        ///
-        /// Decoding produces the *encoded* form: a lazy view of the elements in the input,
-        /// each decoded as `T` when reached. [`from_slice`](Self::from_slice) produces the
-        /// *built* form, over a caller's slice of values (an array, or a `heapless::Vec` as a
-        /// slice). Both encode the same way, straight into the writer's buffer, and a type that
-        /// holds a collection can therefore be both decoded and built.
-        ///
-        /// # Equality
-        ///
-        /// Two encoded collections are equal when their encoded contents are byte for byte
-        /// equal; any comparison involving a built one compares element by element, decoding
-        /// the encoded side as it goes (an element that fails to decode makes them unequal).
-        /// Under DER, where a value has one encoding, the two agree and equality is exact;
-        /// under BER, two encoded collections holding equal values in different encodings
-        /// compare unequal.
+        /// Decoding gives a lazy view of the encoded elements; [`from_slice`](Self::from_slice)
+        /// wraps a slice of values. Both encode the same way and compare element by element.
         pub struct $name<'a, T> {
             inner: Inner<'a, T>,
         }
@@ -134,8 +110,7 @@ macro_rules! collection {
         }
 
         impl<'a, T: Decode<'a> + Clone> $name<'a, T> {
-            /// The elements: decoded as `T` when reached for the encoded form, cloned for the
-            /// built form.
+            /// The elements, decoded lazily or cloned from the slice.
             pub fn iter(&self) -> $iter<'a, T> {
                 let inner = match &self.inner {
                     Inner::Encoded { reader, .. } => IterInner::Encoded(reader.clone()),
@@ -221,22 +196,15 @@ macro_rules! collection {
             }
         }
 
-        impl<'a, T: Decode<'a> + PartialEq> PartialEq for $name<'a, T> {
+        /// An element that fails to decode makes the collections unequal.
+        impl<'a, T: Decode<'a> + Clone + PartialEq> PartialEq for $name<'a, T> {
             fn eq(&self, other: &Self) -> bool {
-                match (&self.inner, &other.inner) {
-                    (Inner::Encoded { reader: a, .. }, Inner::Encoded { reader: b, .. }) => {
-                        a.remaining() == b.remaining()
-                    }
-                    (Inner::Items(a), Inner::Items(b)) => a == b,
-                    (Inner::Encoded { reader, .. }, Inner::Items(items))
-                    | (Inner::Items(items), Inner::Encoded { reader, .. }) => {
-                        decoded_equal(reader, items)
-                    }
-                }
+                self.len() == other.len()
+                    && self.iter().zip(other.iter()).all(|p| matches!(p, (Ok(a), Ok(b)) if a == b))
             }
         }
 
-        impl<'a, T: Decode<'a> + Eq> Eq for $name<'a, T> {}
+        impl<'a, T: Decode<'a> + Clone + Eq> Eq for $name<'a, T> {}
 
         impl<T> FixedTag for $name<'_, T> {
             const TAG: Tag = $tag;
@@ -294,7 +262,7 @@ collection!(
     SetOfIter,
     Tag::SET,
     true,
-    "A SET OF.\n\nDecoding validates every element's TLV structure up front and, under DER, that the elements are in ascending order of their encodings ([`ErrorKind::SetOfNotSorted`] unless `Tolerance::UnsortedSetOf` is enabled for the field). It never sorts or re-encodes.\n\nEncoding writes the elements in the order held and fails with [`ErrorKind::SetOfNotSorted`] if their encodings aren't in DER order, in either form; sort a built form's slice with [`sort_der_set_of`] first."
+    "A SET OF.\n\nDecoding validates every element's TLV structure up front and, under DER, that the elements are in ascending order of their encodings ([`ErrorKind::SetOfNotSorted`] unless `Tolerance::UnsortedSetOf` is enabled for the field). It never sorts or re-encodes.\n\nEncoding fails with [`ErrorKind::SetOfNotSorted`] unless the elements are in DER order; see [`sort_der_set_of`]."
 );
 
 impl<'a, T: Decode<'a>> DecodeValue<'a> for SequenceOf<'a, T> {

@@ -331,7 +331,7 @@ fn times() {
     }
 }
 
-// --- Building times and Any (review R2) ---------------------------------------------------
+// --- Building times and Any ---------------------------------------------------------------
 
 #[test]
 fn time_constructors_check_the_calendar() {
@@ -361,9 +361,6 @@ fn time_constructors_check_the_calendar() {
     );
 }
 
-/// `encoded_len` is the length `encode_to_slice` writes, for every fraction length. (Before
-/// the fields were private, a value with an invalid field reported `Ok(2)` here and then
-/// failed to encode.)
 #[test]
 fn time_encoded_len_matches_encoding() {
     let t = UtcTime::new(1991, 5, 6, 23, 45, 40).unwrap();
@@ -392,9 +389,7 @@ fn any_from_der_takes_one_tlv() {
 
 #[test]
 fn ber_only_time_forms_are_rejected() {
-    // UTCTime with a UTC offset, without seconds, and GeneralizedTime without minutes, with a
-    // comma or with no zone: valid BER time syntax, but this library accepts only the DER
-    // forms, under BER as well.
+    // Valid BER time syntax that only the DER forms are accepted over.
     for bytes in [
         hex("17 11 39 31 30 35 30 36 31 36 34 35 34 30 2D 30 37 30 30"),
         hex("17 0B 39 31 30 35 30 36 32 33 34 35 5A"),

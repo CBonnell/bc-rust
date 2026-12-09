@@ -58,9 +58,9 @@ mod structs;
 /// | --- | --- | --- |
 /// | `#[asn1(set)]` | struct | Encode as SET instead of SEQUENCE |
 /// | `#[asn1(transparent)]` | single-field struct | Encode as the inner type |
-/// | `#[asn1(extensible)]` | struct or enum | Unknown trailing components or alternatives are accepted; see Extensibility |
+/// | `#[asn1(extensible)]` | struct or enum | Accept unknown trailing components or alternatives; see Extensibility |
 /// | `explicit = N` / `implicit = N` | field or variant | Context-specific tag N |
-/// | `class = application` / `class = private` | field or variant with `explicit` or `implicit` | Use an APPLICATION or PRIVATE tag N instead of a context-specific one |
+/// | `class = application` / `class = private` | field or variant with `explicit` or `implicit` | APPLICATION or PRIVATE tag N |
 /// | `default = <expr>` | field | DEFAULT value; omitted when encoding equal values |
 /// | `constraint = "<X.680 constraint>"` | field or transparent struct | Subtype constraint, repeatable |
 /// | `validate = path` | field or type | Custom check, `fn(&T) -> bool`; failure is `ConstraintViolated` |
@@ -68,27 +68,19 @@ mod structs;
 /// | `der` | field | Decode this field's subtree under DER rules |
 /// | `tolerate(encoded_default)` | field with `default` | Accept an encoded default when `Tolerance::EncodedDefault` is set |
 /// | `tolerate(unsorted_set_of)` | `SetOf` field | Accept unsorted DER SET OF when `Tolerance::UnsortedSetOf` is set |
-/// | `tolerate(..)` | SEQUENCE or SET struct | The same, for every field that can carry it: `encoded_default` on each field with a `default`, `unsorted_set_of` on every field |
+/// | `tolerate(..)` | SEQUENCE or SET struct | The same, on every field that can carry it |
 /// | `tolerate(none)` | field | The struct's `tolerate(..)` doesn't apply to this field |
-///
-/// A tolerance is always opted into by the schema, on the field or on the whole struct, and
-/// takes effect only when the `Config` also enables it; the config alone changes nothing.
 /// | `defined_by = "field", set = Type` | `Any` field | Validate the open type through `Type: DefinedBySet`; see Open types |
 ///
 /// # Extensibility
 ///
-/// An extensible struct skips unknown trailing components, or captures them in an `Unknown`
-/// field placed last. An extensible enum must have a catch-all variant **named `Unknown`**
-/// holding an `Any`, such as `Unknown(Any<'a>)`; every tag no other variant accepts decodes
-/// into it, and it encodes back unchanged. An extensible enum without one doesn't compile.
+/// An extensible struct skips unknown trailing components, or captures them in a last field
+/// of type `Unknown`. An extensible enum needs an `Unknown(Any<'a>)` variant to receive them.
 ///
 /// # Open types
 ///
-/// `defined_by = "field", set = Type` is a validation of the open type, run once every field
-/// is decoded: `Type::decode_defined` receives the OID in `field` and the value, and an error
-/// it returns fails the decode. The typed value it produces is not stored; the field stays an
-/// `Any`. To get the typed value, call `Any::decode_as` on the field, or
-/// `Type::decode_defined` again.
+/// `defined_by` only validates: the field stays an `Any`. Use `Any::decode_as` for the typed
+/// value.
 ///
 /// # Compile-time checks
 ///
@@ -148,9 +140,7 @@ pub(crate) fn error_kind(kind: TokenStream2, offset: TokenStream2) -> TokenStrea
     quote!(#lib::Error::new(#lib::ErrorKind::#kind, #offset))
 }
 
-/// Statements running the `validate` and `check` hooks on `value`, a reference expression:
-/// a failed `validate` returns `ConstraintViolated` at `offset`, a failed `check` returns the
-/// kind it gives at `offset`.
+/// Statements that run the `validate` and `check` hooks on `value`, a reference expression.
 pub(crate) fn hooks(
     validate: Option<&syn::Path>,
     check: Option<&syn::Path>,

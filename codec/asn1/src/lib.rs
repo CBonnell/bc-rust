@@ -5,10 +5,6 @@
 //!
 //! # Layers
 //!
-//! The crate root holds what a schema author uses: the primitives, the wrappers, the traits,
-//! [`SliceReader`], [`Config`], [`Error`] and the encoding functions. The byte-level codecs
-//! and the streaming layer have their own modules.
-//!
 //! - **Foundations**: [`Error`], [`Config`], [`Rules`].
 //! - **Codecs** ([`codec`]: [`base128`], [`Identifier`], [`Length`], [`Header`]): pure
 //!   functions over slices that every other layer shares.
@@ -91,11 +87,9 @@
 //!
 //! # Features
 //!
-//! `derive`, on by default, re-exports the `#[derive(Asn1)]` and `oid!` macros; build with
-//! `default-features = false` to leave the proc-macro dependency out. The others are off by
-//! default: `alloc` adds `Vec`-backed conveniences, `heapless` adds bounded collections and
-//! `encode_to_heapless`. Nothing that
-//! encodes needs `alloc`.
+//! `derive` (default) re-exports the `#[derive(Asn1)]` and `oid!` macros. `alloc` adds
+//! `Vec`-backed conveniences and `heapless` adds bounded collections and `encode_to_heapless`;
+//! encoding needs neither.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -124,11 +118,7 @@ mod writer;
 
 pub mod codec;
 
-/// Layers 2, 3 and the streaming half of 6: the sans-io [`Tokenizer`], its events, the filters
-/// that validate and reassemble them, and the [`StreamEncoder`].
-///
-/// Use these to process input of any size in constant memory; for a value held whole in one
-/// slice, the typed layer at the crate root ([`SliceReader`], [`decode_from_slice`]) is simpler.
+/// Layers 2, 3 and the streaming half of 6: constant-memory decoding and encoding.
 pub mod stream {
     pub use crate::filters::{ContentValidator, StringReassembler, ValidatingTokenizer};
     pub use crate::stream_encoder::StreamEncoder;

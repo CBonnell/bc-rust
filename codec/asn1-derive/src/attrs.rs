@@ -1,6 +1,6 @@
 //! Parsing of `#[asn1(...)]` attributes.
 
-use proc_macro2::{Literal, TokenStream};
+use proc_macro2::TokenStream;
 use quote::quote;
 use syn::spanned::Spanned;
 use syn::{Attribute, Expr, Ident, LitInt, LitStr, Path, Result, Token, Type};
@@ -11,13 +11,7 @@ pub enum Tolerance {
     UnsortedSetOf,
 }
 
-/// The class of an `explicit` or `implicit` tag. Universal is absent: a universal tag belongs
-/// to the type's own `FixedTag` impl, not to a field attribute.
-///
-/// This mirrors `bouncycastle_asn1::Class`, which this crate cannot name: `bouncycastle-asn1`
-/// depends on this crate, so the reverse dependency would be a cycle. [`TagClass::code`] must
-/// agree with `Class::code`; the `application_and_private_tags` test in `asn1/tests/derive.rs`
-/// checks it.
+/// The class of an `explicit` or `implicit` tag; universal tags belong to `FixedTag` impls.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TagClass {
     Application,
@@ -26,14 +20,15 @@ pub enum TagClass {
 }
 
 impl TagClass {
-    /// The two-bit class code that `ExplicitTagged` and `ImplicitTagged` take as `CLASS`, as
-    /// `Class::code` gives it.
-    fn code(self) -> u8 {
-        match self {
-            TagClass::Application => 1,
-            TagClass::ContextSpecific => 2,
-            TagClass::Private => 3,
-        }
+    /// The `CLASS` argument of `ExplicitTagged` and `ImplicitTagged`.
+    fn code(self) -> TokenStream {
+        let lib = crate::library();
+        let class = match self {
+            TagClass::Application => quote!(Application),
+            TagClass::ContextSpecific => quote!(ContextSpecific),
+            TagClass::Private => quote!(Private),
+        };
+        quote!({ #lib::Class::#class.code() })
     }
 }
 
@@ -46,9 +41,7 @@ pub enum Tagging {
 }
 
 impl Tagging {
-    /// The wrapper type, with `T` as `ty`, that reads and writes the tagged value; `None` when
-    /// untagged. Context-specific tags use `Explicit` and `Implicit`, other classes the
-    /// class-generic `ExplicitTagged` and `ImplicitTagged`.
+    /// The wrapper type around `ty`; `None` when untagged.
     pub fn wrapper(&self, ty: &TokenStream) -> Option<TokenStream> {
         let lib = crate::library();
         Some(match self {
@@ -56,11 +49,11 @@ impl Tagging {
             Tagging::Explicit(n, TagClass::ContextSpecific) => quote!(#lib::Explicit<#n, #ty>),
             Tagging::Implicit(n, TagClass::ContextSpecific) => quote!(#lib::Implicit<#n, #ty>),
             Tagging::Explicit(n, class) => {
-                let class = Literal::u8_unsuffixed(class.code());
+                let class = class.code();
                 quote!(#lib::ExplicitTagged<#class, #n, #ty>)
             }
             Tagging::Implicit(n, class) => {
-                let class = Literal::u8_unsuffixed(class.code());
+                let class = class.code();
                 quote!(#lib::ImplicitTagged<#class, #n, #ty>)
             }
         })
@@ -199,13 +192,6 @@ pub fn field(attrs: &[Attribute]) -> Result<FieldAttrs> {
                 let tag_class = match value.to_string().as_str() {
                     "application" => TagClass::Application,
                     "private" => TagClass::Private,
-                    "universal" => {
-                        return Err(syn::Error::new_spanned(
-                            &value,
-                            "universal tags belong to the type's own `FixedTag` impl; \
-                             `class` takes `application` or `private`",
-                        ));
-                    }
                     _ => {
                         return Err(syn::Error::new_spanned(
                             &value,

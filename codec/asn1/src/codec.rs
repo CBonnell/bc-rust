@@ -1,7 +1,4 @@
-//! Layer 1: the byte-level codecs every other layer shares, pure functions over slices.
-//!
-//! Typed decoding and encoding need none of this directly; it serves the streaming layer and
-//! callers that work with raw headers.
+//! Layer 1: byte-level codecs, pure functions over slices.
 
 pub mod base128;
 

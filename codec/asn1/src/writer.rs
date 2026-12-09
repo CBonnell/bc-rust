@@ -36,8 +36,7 @@ impl<'b> Writer<'b> {
         Ok(())
     }
 
-    /// Writes the header of a `T` whose contents are `len` bytes long: `T`'s identifier and
-    /// the definite length `len`.
+    /// Writes the header of a `T` with `len` content bytes.
     ///
     /// # Errors
     ///
@@ -110,14 +109,11 @@ pub fn encode_to_slice<'b, T: Encode + ?Sized>(
     Ok(&*dst)
 }
 
-/// Encodes `value` as DER into a new [`heapless::Vec`] of capacity `N`, for an owned encoding
-/// without `alloc`.
+/// Encodes `value` as DER into a new [`heapless::Vec`] of capacity `N`.
 ///
 /// # Errors
 ///
-/// [`ErrorKind::InsufficientSize`](crate::ErrorKind::InsufficientSize) with the size needed
-/// if the encoding is longer than `N`, as [`encode_to_slice`] reports for a short slice, and
-/// whatever `value`'s encoder reports.
+/// As [`encode_to_slice`], with `N` as the slice length.
 #[cfg(feature = "heapless")]
 pub fn encode_to_heapless<T: Encode + ?Sized, const N: usize>(
     value: &T,

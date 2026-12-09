@@ -12,8 +12,7 @@ use crate::{
 /// Encoding writes the identifier, the minimal definite length of the contents, and the
 /// contents.
 ///
-/// Two values are equal when their encodings ([`raw`](Any::raw)) are byte for byte equal,
-/// wherever in the input each was found.
+/// Compares by encoding, not position.
 #[derive(Clone, Debug)]
 pub struct Any<'a> {
     header: Header<'a>,
@@ -33,8 +32,7 @@ impl<'a> Any<'a> {
         Any { header, raw }
     }
 
-    /// An `Any` holding the one DER-encoded TLV in `der`, for building an open-type value
-    /// such as algorithm parameters or an attribute value.
+    /// An `Any` holding the one DER-encoded TLV in `der`.
     ///
     /// # Errors
     ///
@@ -80,10 +78,7 @@ impl<'a> Any<'a> {
         SliceReader::with_base(self.contents(), self.header.content_offset(), config)
     }
 
-    /// Decodes this whole TLV, header included, as a `T`: for an open type that is known to
-    /// hold a `T`.
-    ///
-    /// Error offsets are absolute, counted in the same input the `Any` was decoded from.
+    /// Decodes this TLV as a `T`, with offsets in the input the `Any` came from.
     ///
     /// # Errors
     ///
@@ -233,23 +228,13 @@ pub struct Implicit<const N: u32, T>(pub T);
 
 implicit_impls!(Implicit [const N: u32] [N] Tag { class: Class::ContextSpecific, number: N });
 
-/// An EXPLICIT tag of class `CLASS` and number `N` around `T`: `[APPLICATION N]` for `CLASS` 1,
-/// `[N]` (context-specific) for 2, `[PRIVATE N]` for 3. The codes are [`Class::code`]'s.
-///
-/// For context-specific tags, [`Explicit`] is the usual spelling. A `CLASS` other than 1, 2
-/// or 3 fails to build wherever the tag is used.
+/// An EXPLICIT tag of class `CLASS` ([`Class::code`]) and number `N` around `T`.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ExplicitTagged<const CLASS: u8, const N: u32, T>(pub T);
 
 explicit_impls!(ExplicitTagged [const CLASS: u8, const N: u32] [CLASS, N] Tag { class: Class::tagging(CLASS), number: N });
 
-/// An IMPLICIT tag of class `CLASS` and number `N` replacing `T`'s tag: `[APPLICATION N]` for
-/// `CLASS` 1, `[N]` (context-specific) for 2, `[PRIVATE N]` for 3. The codes are
-/// [`Class::code`]'s.
-///
-/// As with [`Implicit`], `T` must be a type with contents of its own. For context-specific
-/// tags, [`Implicit`] is the usual spelling. A `CLASS` other than 1, 2 or 3 fails to build
-/// wherever the tag is used.
+/// An IMPLICIT tag of class `CLASS` ([`Class::code`]) and number `N` replacing `T`'s tag.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ImplicitTagged<const CLASS: u8, const N: u32, T>(pub T);
 
@@ -272,9 +257,6 @@ impl<'a, T: Decode<'a>> Decode<'a> for WithRaw<'a, T> {
     }
 }
 
-/// `WithRaw<T>` has exactly `T`'s tag, so it can stand wherever `T` can, including in a run
-/// of OPTIONAL fields that the derive checks for tag ambiguity at compile time. `MatchTag` and
-/// `StaticTags` follow from the blanket impls.
 impl<T: FixedTag> FixedTag for WithRaw<'_, T> {
     const TAG: Tag = T::TAG;
     const CONSTRUCTED: bool = T::CONSTRUCTED;
@@ -314,9 +296,7 @@ impl<'a> Unknown<'a> {
     }
 }
 
-/// Two values are equal when the encodings of their components are byte for byte equal.
-/// Under DER that is exactly value equality; under BER, where one value has several
-/// encodings, two equal values may compare unequal, never the reverse.
+/// Compares by encoding.
 impl PartialEq for Unknown<'_> {
     fn eq(&self, other: &Self) -> bool {
         self.reader.remaining() == other.reader.remaining()
@@ -419,11 +399,6 @@ impl<T: Encode> EncodeValue for Containing<'_, T> {
 }
 
 /// Maps an OID to a decoder for open-type parameters.
-///
-/// The derive's `defined_by = "field", set = Type` attribute calls
-/// [`decode_defined`](DefinedBySet::decode_defined) as a validation: an error fails the decode
-/// of the enclosing type, and the typed result is discarded, so the field stays an [`Any`].
-/// Call `decode_defined` or [`Any::decode_as`] again where the typed value is needed.
 pub trait DefinedBySet: Sized {
     /// Decodes `value` as the type `id` defines; `Ok(None)` for an unknown OID, in which case
     /// the value stays available as [`Any`].

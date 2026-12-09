@@ -1,20 +1,9 @@
-//! A build check, not a library: proves that encoding with `bouncycastle-asn1`, including the
-//! code `#[derive(Asn1)]` generates, needs no `alloc`.
-//!
-//! The crate is `#![no_std]` with no `extern crate alloc` and depends on `bouncycastle-asn1`
-//! without its `alloc` feature. Generic and derived encoding code is only compiled where it is
-//! used, so the non-generic functions below instantiate every encoding path: a derived
-//! SEQUENCE with an EXPLICIT field, an OPTIONAL field, a SEQUENCE OF, a SET OF and a named bit
-//! list, encoded into a fixed buffer and into a `heapless::Vec`, a SET OF sorted into DER
-//! order, and a `Name` built from slices with `SequenceOf::from_slice` and `SetOf::from_slice`. Neither this crate nor `bouncycastle-asn1` without its `alloc` feature declares
-//! `extern crate alloc`, so a `Vec`, `Box` or `String` anywhere on those paths would fail to
-//! resolve, and on `thumbv7em-none-eabihf` there is no `std` to reach it through either:
+//! A build check, not a library: encoding with `bouncycastle-asn1`, derived code included,
+//! must build without `alloc`:
 //!
 //! ```text
 //! cargo build -p bouncycastle-asn1-no-alloc-check --target thumbv7em-none-eabihf
 //! ```
-//!
-//! The host tests in `tests/` check that the output is also correct.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -45,8 +34,7 @@ pub struct Sample<'a> {
     pub usage: NamedBits<'a>,
 }
 
-/// `AttributeTypeAndValue` with a `PrintableString` value, from the design document's `Name`
-/// vectors.
+/// `AttributeTypeAndValue` with a `PrintableString` value.
 #[derive(Asn1, Debug, Clone)]
 pub struct AttributeTypeAndValue<'a> {
     /// The attribute type.
@@ -86,29 +74,17 @@ fn with_sample<R>(f: impl FnOnce(&Sample<'_>) -> Result<R, Error>) -> Result<R, 
 }
 
 /// Encodes the [`Sample`] into `out` and returns the length written.
-///
-/// # Errors
-///
-/// None in practice; the encoder's errors are passed through.
 pub fn sample_to_slice(out: &mut [u8; BUFFER]) -> Result<usize, Error> {
     with_sample(|sample| encode_to_slice(sample, out).map(<[u8]>::len))
 }
 
 /// Encodes the [`Sample`] into a `heapless::Vec`.
-///
-/// # Errors
-///
-/// None in practice; the encoder's errors are passed through.
 pub fn sample_to_heapless() -> Result<heapless::Vec<u8, BUFFER>, Error> {
     with_sample(|sample| encode_to_heapless::<_, BUFFER>(sample))
 }
 
 /// Sorts the multi-valued RDN `{ O=Example Inc., CN=User 1 }` into DER order with
 /// [`sort_der_set_of`], encodes it as a SET OF into `out`, and returns the length written.
-///
-/// # Errors
-///
-/// None in practice; the encoder's errors are passed through.
 pub fn sorted_rdn(out: &mut [u8; BUFFER]) -> Result<usize, Error> {
     let mut rdn = [
         AttributeTypeAndValue { oid: ORGANIZATION, value: PrintableString::new("Example Inc.")? },
@@ -119,12 +95,8 @@ pub fn sorted_rdn(out: &mut [u8; BUFFER]) -> Result<usize, Error> {
     encode_to_slice(&SetOf::from_slice(&rdn), out).map(<[u8]>::len)
 }
 
-/// Builds the design document's `Name` (C=US, O=Example Inc., CN=User 1, one attribute per
-/// RDN) from slices, encodes it into `out`, and returns the length written.
-///
-/// # Errors
-///
-/// None in practice; the encoder's errors are passed through.
+/// Builds `C=US, O=Example Inc., CN=User 1` from slices, encodes it into `out`, and returns
+/// the length written.
 pub fn built_name(out: &mut [u8; BUFFER]) -> Result<usize, Error> {
     let c = [AttributeTypeAndValue { oid: COUNTRY, value: PrintableString::new("US")? }];
     let o =

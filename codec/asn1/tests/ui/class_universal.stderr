@@ -1,4 +1,4 @@
-error: universal tags belong to the type's own `FixedTag` impl; `class` takes `application` or `private`
+error: expected `application` or `private` (context-specific is the default)
  --> tests/ui/class_universal.rs:5:34
   |
 5 |     #[asn1(implicit = 2, class = universal)]

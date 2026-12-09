@@ -577,17 +577,12 @@ impl<S: EventSource> EventSource for StringReassembler<S> {
     }
 }
 
-/// The standard filter stack over a [`Tokenizer`]: [`ContentValidator`] closest to the
-/// tokenizer and [`StringReassembler`] outside it, the order both filters require.
-///
-/// Built by [`Tokenizer::validating`].
+/// The standard filter stack, built by [`Tokenizer::validating`].
 pub type ValidatingTokenizer<const DEPTH: usize = 32> =
     StringReassembler<ContentValidator<Tokenizer<DEPTH>>>;
 
 impl<const DEPTH: usize> Tokenizer<DEPTH> {
-    /// A tokenizer at offset 0 wrapped in the standard filter stack: primitive contents are
-    /// validated as they pass and constructed strings and times are reassembled into single
-    /// primitive values.
+    /// A tokenizer wrapped in [`ContentValidator`] and then [`StringReassembler`].
     pub fn validating(config: Config) -> ValidatingTokenizer<DEPTH> {
         StringReassembler::new(ContentValidator::new(Tokenizer::new(config)))
     }

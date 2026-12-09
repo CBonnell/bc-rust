@@ -40,9 +40,8 @@ impl Class {
         self.bits() >> 6
     }
 
-    /// The class's two-bit code from the identifier octet: 0 universal, 1 application, 2
-    /// context-specific, 3 private. [`ExplicitTagged`](crate::ExplicitTagged) and
-    /// [`ImplicitTagged`](crate::ImplicitTagged) take it as their `CLASS` parameter.
+    /// The class's two-bit code (X.690 8.1.2.2), the `CLASS` parameter of
+    /// [`ExplicitTagged`](crate::ExplicitTagged) and [`ImplicitTagged`](crate::ImplicitTagged).
     pub const fn code(self) -> u8 {
         self.rank()
     }
@@ -58,8 +57,7 @@ impl Class {
         }
     }
 
-    /// The class for a tagging wrapper's `CLASS` code; evaluated at compile time, where an
-    /// invalid code (universal, or above 3) is a compile error.
+    /// The class for a tagging wrapper's `CLASS`; const-evaluated, so a bad code fails the build.
     #[allow(clippy::panic)]
     pub(crate) const fn tagging(code: u8) -> Class {
         match Class::from_code(code) {

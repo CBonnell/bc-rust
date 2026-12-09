@@ -526,7 +526,7 @@ proptest! {
     }
 }
 
-// --- One-call decoding (review R5) --------------------------------------------------------
+// --- One-call decoding --------------------------------------------------------------------
 
 #[test]
 fn decode_from_slice_reads_exactly_one_value() {
@@ -565,7 +565,7 @@ fn any_decode_as_reads_the_whole_tlv_at_absolute_offsets() {
     );
 }
 
-// --- Module grouping (review R14) ---------------------------------------------------------
+// --- Module grouping ----------------------------------------------------------------------
 
 #[test]
 fn codec_and_stream_modules_and_the_old_root_paths() {
@@ -574,7 +574,7 @@ fn codec_and_stream_modules_and_the_old_root_paths() {
         ContentValidator, Event, EventSource, Step, StepKind, StreamEncoder, StringReassembler,
         Tokenizer, ValidatingTokenizer,
     };
-    // The root paths are the same items, kept (hidden) for one release.
+    // The hidden root paths name the same items.
     fn same<T>(_: Option<T>, _: Option<T>) {}
     same::<Header<'static>>(None, None::<bouncycastle_asn1::Header<'static>>);
     same::<HeaderParse<'static>>(None, None::<bouncycastle_asn1::HeaderParse<'static>>);

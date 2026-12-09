@@ -365,7 +365,7 @@ proptest! {
     }
 }
 
-// --- Encoding conveniences (review R16, R17) ----------------------------------------------
+// --- Encoding conveniences ----------------------------------------------------------------
 
 #[test]
 fn identifier_of_and_write_header_of() {
@@ -388,7 +388,7 @@ fn named_bits_from_a_mask() {
     };
     // keyCertSign (5) and cRLSign (6).
     assert_eq!(der(1 << 5 | 1 << 6), hex("03 02 01 06"));
-    // digitalSignature only: the design document's KeyUsage vector.
+    // digitalSignature only.
     assert_eq!(der(1), hex("03 02 07 80"));
     assert_eq!(der(0), hex("03 01 00"));
     // decipherOnly (8) spills into a second octet.

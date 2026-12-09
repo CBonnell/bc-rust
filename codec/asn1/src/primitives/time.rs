@@ -78,8 +78,7 @@ impl<'x> Cursor<'x> {
 /// The capacity of [`Render`]'s buffer.
 const RENDER_CAP: usize = 32;
 
-// Every rendering fits the buffer: the longest is each type's `MAX_COPY_LEN`. This is what
-// lets `Render::push` be infallible.
+// `Render::push` relies on every rendering fitting.
 const _: () = assert!(
     <UtcTime as ContentCodec<'static>>::MAX_COPY_LEN <= RENDER_CAP
         && <GeneralizedTime as ContentCodec<'static>>::MAX_COPY_LEN <= RENDER_CAP
@@ -95,8 +94,6 @@ impl Render {
         Render { buf: [0; RENDER_CAP], len: 0 }
     }
 
-    /// Appends `b`. The const assertion above shows no rendering reaches the end of the
-    /// buffer, so the out-of-range branch is never taken.
     fn push(&mut self, b: u8) {
         if let Some(slot) = self.buf.get_mut(self.len) {
             *slot = b;
@@ -124,10 +121,6 @@ impl Render {
 ///
 /// Decoding checks the month, the day against the month's length (using the four-digit year,
 /// so `000229` is valid and `970229` is not), hour 0–23, minute 0–59 and second 0–59.
-///
-/// The fields are private so that every value is valid: one comes only from [`UtcTime::new`]
-/// or from decoding, and both check the fields. That keeps `encoded_len` exact and encoding
-/// infallible apart from the output buffer.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct UtcTime {
     year: u16,
@@ -173,9 +166,7 @@ impl UtcTime {
     ///
     /// # Errors
     ///
-    /// [`ValueError::InvalidTime`] if `year` is outside 1950 to 2049 (the years a UTCTime
-    /// can express), `month` isn't 1–12, `day` is past the end of the month (leap years
-    /// included), `hour` exceeds 23, `minute` exceeds 59 or `second` exceeds 59.
+    /// [`ValueError::InvalidTime`] if `year` isn't 1950–2049 or a field is out of range.
     pub fn new(
         year: u16,
         month: u8,
@@ -209,8 +200,7 @@ impl UtcTime {
         Ok(UtcTime { year, month, day, hour, minute, second })
     }
 
-    /// `YYMMDDHHMMSSZ`. The fields were checked when the value was made, so there is nothing
-    /// to check here.
+    /// `YYMMDDHHMMSSZ`.
     fn render(&self) -> Render {
         let mut r = Render::new();
         r.digits(u32::from(self.year % 100), 2);
@@ -249,9 +239,6 @@ impl<'a> ContentCodec<'a> for UtcTime {
 ///
 /// The day check uses the Gregorian leap-year rule for every year from 0000 to 9999. More
 /// than nine fraction digits is invalid.
-///
-/// The fields are private for the same reason as [`UtcTime`]'s: every value comes from
-/// [`GeneralizedTime::new`] or from decoding, both of which check them.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct GeneralizedTime {
     year: u16,
@@ -303,9 +290,7 @@ impl GeneralizedTime {
     ///
     /// # Errors
     ///
-    /// [`ValueError::InvalidTime`] if `year` exceeds 9999, `month` isn't 1–12, `day` is past
-    /// the end of the month (leap years included), `hour` exceeds 23, `minute` exceeds 59,
-    /// `second` exceeds 59 or `nanos` exceeds 999 999 999.
+    /// [`ValueError::InvalidTime`] if `year` exceeds 9999 or a field is out of range.
     pub fn new(
         year: u16,
         month: u8,
@@ -322,8 +307,7 @@ impl GeneralizedTime {
         Ok(GeneralizedTime { year, month, day, hour, minute, second, nanos })
     }
 
-    /// Parses `YYYYMMDDHHMMSS[.f]Z`, the only form accepted under BER as well as DER; under
-    /// DER the fraction may not end in a zero.
+    /// Parses `YYYYMMDDHHMMSS[.f]Z`, the only form accepted under BER as well as DER.
     fn parse(content: &[u8], rules: Rules) -> Result<Self, ValueError> {
         let mut cur = Cursor::new(content);
         let year = cur.digits(4)? as u16;
@@ -354,8 +338,7 @@ impl GeneralizedTime {
         Ok(GeneralizedTime { year, month, day, hour, minute, second, nanos })
     }
 
-    /// `YYYYMMDDHHMMSS[.f]Z`, the fraction without trailing zeros (X.690 §11.7.3). The fields
-    /// were checked when the value was made, so there is nothing to check here.
+    /// `YYYYMMDDHHMMSS[.f]Z`, the fraction without trailing zeros (X.690 11.7.3).
     fn render(&self) -> Render {
         let mut r = Render::new();
         r.digits(u32::from(self.year), 4);

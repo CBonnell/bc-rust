@@ -3,13 +3,10 @@ mod common;
 use bouncycastle_asn1::*;
 use common::{Ev, hex, run};
 
-// Every test here goes through the one-call stack (review R15); it is the same type as the
-// hand-built `StringReassembler<ContentValidator<Tokenizer<32>>>`.
 type Pipeline = ValidatingTokenizer;
 
 fn pipeline(config: Config) -> Pipeline {
-    let stack: StringReassembler<ContentValidator<Tokenizer<32>>> = Tokenizer::validating(config);
-    stack
+    Tokenizer::validating(config)
 }
 
 #[test]
@@ -19,7 +16,7 @@ fn validating_stack_reassembles_under_ber_and_rejects_under_der() {
     assert_eq!(content_of(&events), hex("01 23 45 67 89 AB CD EF"));
     let e = run(&mut Tokenizer::<8>::validating(Config::DER), &data, usize::MAX).unwrap_err();
     assert_eq!((e.kind(), e.offset()), (&ErrorKind::ConstructedNotAllowed, 0));
-    // The validator is in the stack: a non-minimal INTEGER is rejected.
+    // A non-minimal INTEGER is rejected.
     let e = run(&mut Tokenizer::<8>::validating(Config::BER), &hex("02 02 00 01"), 1).unwrap_err();
     assert_eq!(e.kind(), &ErrorKind::InvalidValue(ValueError::IntegerNotMinimal));
 }
@@ -255,8 +252,7 @@ fn times_are_copied_across_segments_and_decoded_at_the_end() {
         ValueError::InvalidTime,
         0,
     );
-    // Longer than the longest valid time (13 octets for UTCTime) is rejected at the first
-    // octet past it: the fifth of the second segment, at offset 19.
+    // Rejected at the 14th content octet, one past the longest UTCTime.
     let long = "37 80 04 08 30 30 30 30 30 30 30 30 04 08 30 30 30 30 30 30 30 30 04 08 30 30 30 30 30 30 30 30 00 00";
     invalid(long, Config::BER, ValueError::InvalidLength, 19);
     // The stack copies the segments of a nested definite-length constructed time.

@@ -108,18 +108,10 @@ impl<'a> NamedBits<'a> {
         BitString::new(unused_bits, data).map(NamedBits)
     }
 
-    /// The named bit list whose set bits are the set bits of `mask`: bit `i` of `mask` is
-    /// named bit `i`, the `i`-th bit from the most significant bit of the first octet.
-    ///
-    /// The result is in the shortest DER form, with no trailing zero bits, so an all-zero
-    /// `mask` is the empty bit string. The data octets are written into `scratch`, which the
-    /// result borrows.
+    /// The named bit list with bit `i` set for each set bit `i` of `mask`, without trailing
+    /// zero bits (X.690 11.2.2), written into `scratch`.
     pub fn from_bits(mask: u64, scratch: &'a mut [u8; 8]) -> Self {
-        for (octet, out) in scratch.iter_mut().enumerate() {
-            // Octet `octet` holds named bits 8·octet (its most significant bit) to 8·octet + 7.
-            let bits = (mask >> (octet * 8)) as u8;
-            *out = bits.reverse_bits();
-        }
+        *scratch = mask.reverse_bits().to_be_bytes();
         let len_bits = (u64::BITS - mask.leading_zeros()) as usize;
         let octets = len_bits.div_ceil(8);
         let unused_bits = (octets * 8 - len_bits) as u8;

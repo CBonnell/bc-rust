@@ -48,12 +48,7 @@ impl fmt::Display for Error {
 
 impl core::error::Error for Error {}
 
-/// Converts a failure to build a value, such as [`Int::new`](crate::Int::new) rejecting
-/// non-minimal bytes, into an [`ErrorKind::InvalidValue`] error, so `?` propagates it from a
-/// function returning `Result<_, Error>`.
-///
-/// The offset is 0: the value was built by the caller, not decoded from input, so there is no
-/// byte position to report.
+/// An [`ErrorKind::InvalidValue`] at offset 0, since a built value has no input position.
 impl From<ValueError> for Error {
     fn from(error: ValueError) -> Self {
         Error::new(ErrorKind::InvalidValue(error), 0)
