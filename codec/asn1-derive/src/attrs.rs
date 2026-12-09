@@ -11,7 +11,7 @@ pub enum Tolerance {
     UnsortedSetOf,
 }
 
-/// The class of an `explicit` or `implicit` tag; universal tags belong to `FixedTag` impls.
+/// The class of an `explicit` or `implicit` tag.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TagClass {
     Application,

@@ -12,7 +12,7 @@ use crate::{
 /// Encoding writes the identifier, the minimal definite length of the contents, and the
 /// contents.
 ///
-/// Compares by encoding, not position.
+/// Equal when the encodings are equal.
 #[derive(Clone, Debug)]
 pub struct Any<'a> {
     header: Header<'a>,
@@ -228,13 +228,14 @@ pub struct Implicit<const N: u32, T>(pub T);
 
 implicit_impls!(Implicit [const N: u32] [N] Tag { class: Class::ContextSpecific, number: N });
 
-/// An EXPLICIT tag of class `CLASS` ([`Class::code`]) and number `N` around `T`.
+/// An EXPLICIT tag of class `CLASS` ([`Class::code`]: 1, 2 or 3) and number `N` around `T`.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ExplicitTagged<const CLASS: u8, const N: u32, T>(pub T);
 
 explicit_impls!(ExplicitTagged [const CLASS: u8, const N: u32] [CLASS, N] Tag { class: Class::tagging(CLASS), number: N });
 
-/// An IMPLICIT tag of class `CLASS` ([`Class::code`]) and number `N` replacing `T`'s tag.
+/// An IMPLICIT tag of class `CLASS` ([`Class::code`]: 1, 2 or 3) and number `N` replacing
+/// `T`'s tag.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ImplicitTagged<const CLASS: u8, const N: u32, T>(pub T);
 

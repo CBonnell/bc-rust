@@ -121,6 +121,7 @@ impl Render {
 ///
 /// Decoding checks the month, the day against the month's length (using the four-digit year,
 /// so `000229` is valid and `970229` is not), hour 0–23, minute 0–59 and second 0–59.
+/// Only `YYMMDDHHMMSSZ` is accepted, under BER as well as DER.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct UtcTime {
     year: u16,
@@ -238,7 +239,8 @@ impl<'a> ContentCodec<'a> for UtcTime {
 /// A GeneralizedTime with calendar fields.
 ///
 /// The day check uses the Gregorian leap-year rule for every year from 0000 to 9999. More
-/// than nine fraction digits is invalid.
+/// than nine fraction digits is invalid. Only `YYYYMMDDHHMMSS[.f]Z` is accepted, under BER
+/// as well as DER.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct GeneralizedTime {
     year: u16,

@@ -11,7 +11,7 @@
 //! - **Tokenizer** ([`stream`]: [`Tokenizer`], [`EventSource`]): a sans-io stream of
 //!   header/content/end events in constant memory.
 //! - **Filters** ([`stream`]: [`ContentValidator`], [`StringReassembler`]): optional event
-//!   transformers; [`Tokenizer::validating`] builds the standard stack in the right order.
+//!   transformers; [`Tokenizer::validating`] builds the standard stack.
 //! - **Primitives** ([`Int`], [`Oid`], [`BitString`], …): one type per universal primitive.
 //! - **Typed decoding** ([`SliceReader`], [`Decode`], [`Encode`]): zero-copy decoding from a
 //!   complete buffer.
@@ -118,7 +118,7 @@ mod writer;
 
 pub mod codec;
 
-/// Layers 2, 3 and the streaming half of 6: constant-memory decoding and encoding.
+/// Constant-memory decoding and encoding of input of any size.
 pub mod stream {
     pub use crate::filters::{ContentValidator, StringReassembler, ValidatingTokenizer};
     pub use crate::stream_encoder::StreamEncoder;

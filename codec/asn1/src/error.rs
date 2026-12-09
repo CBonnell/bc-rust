@@ -48,7 +48,7 @@ impl fmt::Display for Error {
 
 impl core::error::Error for Error {}
 
-/// An [`ErrorKind::InvalidValue`] at offset 0, since a built value has no input position.
+/// An [`ErrorKind::InvalidValue`] at offset 0.
 impl From<ValueError> for Error {
     fn from(error: ValueError) -> Self {
         Error::new(ErrorKind::InvalidValue(error), 0)

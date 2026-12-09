@@ -1,4 +1,4 @@
-//! Layer 1: byte-level codecs, pure functions over slices.
+//! Encoding and decoding of identifiers, lengths, headers and base-128 integers.
 
 pub mod base128;
 
