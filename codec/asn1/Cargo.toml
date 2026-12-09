@@ -8,7 +8,6 @@ description = "no_std, no-alloc ASN.1 BER/DER library built on a sans-io tokeniz
 default = ["derive"]
 alloc = []
 heapless = ["dep:heapless"]
-ber-time = []
 derive = ["dep:bouncycastle-asn1-derive"]
 
 [dependencies]

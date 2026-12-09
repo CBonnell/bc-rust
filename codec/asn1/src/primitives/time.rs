@@ -33,10 +33,6 @@ fn check_fields(
     if valid { Ok(()) } else { Err(ValueError::InvalidTime) }
 }
 
-fn ber_grammar(rules: Rules) -> bool {
-    cfg!(feature = "ber-time") && rules == Rules::Ber
-}
-
 struct Cursor<'x> {
     bytes: &'x [u8],
     at: usize,
@@ -76,26 +72,6 @@ impl<'x> Cursor<'x> {
 
     fn finish(&self) -> Result<(), ValueError> {
         if self.at == self.bytes.len() { Ok(()) } else { Err(ValueError::InvalidTime) }
-    }
-
-    #[cfg(feature = "ber-time")]
-    fn utc_offset(&mut self, with_minutes: Option<bool>) -> Result<i16, ValueError> {
-        let sign = match self.take() {
-            Some(b'+') => 1i16,
-            Some(b'-') => -1i16,
-            _ => return Err(ValueError::InvalidTime),
-        };
-        let hours = self.two()?;
-        let minutes = match with_minutes {
-            Some(true) => self.two()?,
-            Some(false) => 0,
-            None if self.peek_digit() => self.two()?,
-            None => 0,
-        };
-        if hours > 23 || minutes > 59 {
-            return Err(ValueError::InvalidTime);
-        }
-        Ok(sign * (i16::from(hours) * 60 + i16::from(minutes)))
     }
 }
 
@@ -150,16 +126,10 @@ pub struct UtcTime {
     pub minute: u8,
     /// The second, 0–59.
     pub second: u8,
-    /// The offset from UTC in minutes, when a BER encoding carried one. Only the `ber-time`
-    /// parser sets it; it is `None` otherwise, and DER encoding requires `None`.
-    pub utc_offset_minutes: Option<i16>,
-    /// Whether the time is local with no UTC relation; never set for a UTCTime, and encoding
-    /// requires `false`.
-    pub local: bool,
 }
 
 impl UtcTime {
-    /// A UTC time with no offset, from calendar fields.
+    /// A UTCTime from calendar fields.
     ///
     /// # Errors
     ///
@@ -178,19 +148,11 @@ impl UtcTime {
             return Err(ValueError::InvalidTime);
         }
         check_fields(year, month, day, hour, minute, second)?;
-        Ok(UtcTime {
-            year,
-            month,
-            day,
-            hour,
-            minute,
-            second,
-            utc_offset_minutes: None,
-            local: false,
-        })
+        Ok(UtcTime { year, month, day, hour, minute, second })
     }
 
-    fn parse(content: &[u8], rules: Rules) -> Result<Self, ValueError> {
+    /// Parses `YYMMDDHHMMSSZ`, the only form accepted under BER as well as DER.
+    fn parse(content: &[u8]) -> Result<Self, ValueError> {
         let mut cur = Cursor::new(content);
         let yy = u16::from(cur.two()?);
         let year = if yy >= 50 { 1900 + yy } else { 2000 + yy };
@@ -198,31 +160,17 @@ impl UtcTime {
         let day = cur.two()?;
         let hour = cur.two()?;
         let minute = cur.two()?;
-        let ber = ber_grammar(rules);
-        let second = if !ber || cur.peek_digit() { cur.two()? } else { 0 };
-        #[cfg(feature = "ber-time")]
-        let mut utc_offset_minutes = None;
-        #[cfg(not(feature = "ber-time"))]
-        let utc_offset_minutes = None;
-        match cur.take() {
-            Some(b'Z') => {}
-            #[cfg(feature = "ber-time")]
-            Some(b'+' | b'-') if ber => {
-                cur.at -= 1;
-                utc_offset_minutes = Some(cur.utc_offset(Some(true))?);
-            }
-            _ => return Err(ValueError::InvalidTime),
+        let second = cur.two()?;
+        if cur.take() != Some(b'Z') {
+            return Err(ValueError::InvalidTime);
         }
         cur.finish()?;
         check_fields(year, month, day, hour, minute, second)?;
-        Ok(UtcTime { year, month, day, hour, minute, second, utc_offset_minutes, local: false })
+        Ok(UtcTime { year, month, day, hour, minute, second })
     }
 
     fn render(&self) -> Result<Render, ValueError> {
         check_fields(self.year, self.month, self.day, self.hour, self.minute, self.second)?;
-        if self.utc_offset_minutes.is_some() || self.local {
-            return Err(ValueError::InvalidTime);
-        }
         if !(1950..=2049).contains(&self.year) {
             return Err(ValueError::InvalidTime);
         }
@@ -239,14 +187,15 @@ impl UtcTime {
 fixed_tag!(UtcTime, Tag::UTC_TIME);
 
 impl<'a> ContentCodec<'a> for UtcTime {
-    const MAX_COPY_LEN: usize = 17;
+    /// `YYMMDDHHMMSSZ`.
+    const MAX_COPY_LEN: usize = 13;
 
-    fn decode_content(content: &'a [u8], rules: Rules) -> Result<Self, ValueError> {
-        UtcTime::parse(content, rules)
+    fn decode_content(content: &'a [u8], _: Rules) -> Result<Self, ValueError> {
+        UtcTime::parse(content)
     }
 
-    fn decode_from_copy(content: &[u8], rules: Rules) -> Result<Self, ValueError> {
-        UtcTime::parse(content, rules)
+    fn decode_from_copy(content: &[u8], _: Rules) -> Result<Self, ValueError> {
+        UtcTime::parse(content)
     }
 
     fn content_len(&self) -> usize {
@@ -278,16 +227,10 @@ pub struct GeneralizedTime {
     pub second: u8,
     /// The fraction of a second in nanoseconds.
     pub nanos: u32,
-    /// The offset from UTC in minutes, when a BER encoding carried one. Only the `ber-time`
-    /// parser sets it; it is `None` otherwise, and DER encoding requires `None`.
-    pub utc_offset_minutes: Option<i16>,
-    /// Whether a BER encoding was local time with no UTC relation. Only the `ber-time` parser
-    /// sets it; it is `false` otherwise, and DER encoding requires `false`.
-    pub local: bool,
 }
 
 impl GeneralizedTime {
-    /// A UTC time with no offset, from calendar fields and nanoseconds.
+    /// A UTCTime from calendar fields.and nanoseconds.
     ///
     /// # Errors
     ///
@@ -307,20 +250,12 @@ impl GeneralizedTime {
         if nanos > 999_999_999 {
             return Err(ValueError::InvalidTime);
         }
-        Ok(GeneralizedTime {
-            year,
-            month,
-            day,
-            hour,
-            minute,
-            second,
-            nanos,
-            utc_offset_minutes: None,
-            local: false,
-        })
+        Ok(GeneralizedTime { year, month, day, hour, minute, second, nanos })
     }
 
-    fn parse_der_grammar(content: &[u8], rules: Rules) -> Result<Self, ValueError> {
+    /// Parses `YYYYMMDDHHMMSS[.f]Z`, the only form accepted under BER as well as DER; under
+    /// DER the fraction may not end in a zero.
+    fn parse(content: &[u8], rules: Rules) -> Result<Self, ValueError> {
         let mut cur = Cursor::new(content);
         let year = cur.digits(4)? as u16;
         let (month, day, hour, minute, second) =
@@ -347,100 +282,11 @@ impl GeneralizedTime {
         }
         cur.finish()?;
         check_fields(year, month, day, hour, minute, second)?;
-        Ok(GeneralizedTime {
-            year,
-            month,
-            day,
-            hour,
-            minute,
-            second,
-            nanos,
-            utc_offset_minutes: None,
-            local: false,
-        })
-    }
-
-    #[cfg(feature = "ber-time")]
-    fn parse_ber_grammar(content: &[u8]) -> Result<Self, ValueError> {
-        const HOUR_NS: u128 = 3_600_000_000_000;
-        const MINUTE_NS: u128 = 60_000_000_000;
-        const SECOND_NS: u128 = 1_000_000_000;
-        let mut cur = Cursor::new(content);
-        let year = cur.digits(4)? as u16;
-        let (month, day, hour) = (cur.two()?, cur.two()?, cur.two()?);
-        let mut finest = HOUR_NS;
-        let mut minute = 0;
-        let mut second = 0;
-        if cur.peek_digit() {
-            minute = cur.two()?;
-            finest = MINUTE_NS;
-            if cur.peek_digit() {
-                second = cur.two()?;
-                finest = SECOND_NS;
-            }
-        }
-        let mut fraction_ns = 0u128;
-        if matches!(cur.peek(), Some(b'.' | b',')) {
-            cur.take();
-            let (mut numerator, mut digits) = (0u128, 0u32);
-            while cur.peek_digit() {
-                digits += 1;
-                if digits > 9 {
-                    return Err(ValueError::InvalidTime);
-                }
-                numerator = numerator * 10 + u128::from(cur.take().unwrap_or(b'0') - b'0');
-            }
-            if digits == 0 {
-                return Err(ValueError::InvalidTime);
-            }
-            fraction_ns = numerator * finest / 10u128.pow(digits);
-        }
-        let (mut minute, mut second) = (u32::from(minute), u32::from(second));
-        if finest == HOUR_NS {
-            minute = (fraction_ns / MINUTE_NS) as u32;
-            fraction_ns %= MINUTE_NS;
-        }
-        if finest != SECOND_NS {
-            second = (fraction_ns / SECOND_NS) as u32;
-            fraction_ns %= SECOND_NS;
-        }
-        let (mut utc_offset_minutes, mut local) = (None, false);
-        match cur.peek() {
-            None => local = true,
-            Some(b'Z') => {
-                cur.take();
-            }
-            Some(_) => utc_offset_minutes = Some(cur.utc_offset(None)?),
-        }
-        cur.finish()?;
-        let (minute, second) = (minute as u8, second as u8);
-        check_fields(year, month, day, hour, minute, second)?;
-        Ok(GeneralizedTime {
-            year,
-            month,
-            day,
-            hour,
-            minute,
-            second,
-            nanos: fraction_ns as u32,
-            utc_offset_minutes,
-            local,
-        })
-    }
-
-    fn parse(content: &[u8], rules: Rules) -> Result<Self, ValueError> {
-        #[cfg(feature = "ber-time")]
-        if ber_grammar(rules) {
-            return Self::parse_ber_grammar(content);
-        }
-        Self::parse_der_grammar(content, rules)
+        Ok(GeneralizedTime { year, month, day, hour, minute, second, nanos })
     }
 
     fn render(&self) -> Result<Render, ValueError> {
         check_fields(self.year, self.month, self.day, self.hour, self.minute, self.second)?;
-        if self.utc_offset_minutes.is_some() || self.local {
-            return Err(ValueError::InvalidTime);
-        }
         if self.nanos > 999_999_999 {
             return Err(ValueError::InvalidTime);
         }
@@ -467,7 +313,8 @@ impl GeneralizedTime {
 fixed_tag!(GeneralizedTime, Tag::GENERALIZED_TIME);
 
 impl<'a> ContentCodec<'a> for GeneralizedTime {
-    const MAX_COPY_LEN: usize = 29;
+    /// `YYYYMMDDHHMMSS.fffffffffZ`.
+    const MAX_COPY_LEN: usize = 25;
 
     fn decode_content(content: &'a [u8], rules: Rules) -> Result<Self, ValueError> {
         GeneralizedTime::parse(content, rules)

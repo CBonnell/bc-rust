@@ -255,9 +255,10 @@ fn times_are_copied_across_segments_and_decoded_at_the_end() {
         ValueError::InvalidTime,
         0,
     );
-    // Longer than the longest valid time is rejected as soon as it exceeds it.
+    // Longer than the longest valid time (13 octets for UTCTime) is rejected at the first
+    // octet past it: the fifth of the second segment, at offset 19.
     let long = "37 80 04 08 30 30 30 30 30 30 30 30 04 08 30 30 30 30 30 30 30 30 04 08 30 30 30 30 30 30 30 30 00 00";
-    invalid(long, Config::BER, ValueError::InvalidLength, 25);
+    invalid(long, Config::BER, ValueError::InvalidLength, 19);
     // The stack copies the segments of a nested definite-length constructed time.
     valid("37 13 04 04 39 31 30 35 24 0B 04 09 30 36 32 33 34 35 34 30 5A", Config::BER);
     assert_eq!(

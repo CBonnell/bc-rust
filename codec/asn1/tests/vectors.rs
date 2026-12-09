@@ -354,25 +354,6 @@ fn time_constructors_check_the_calendar() {
 }
 
 #[test]
-fn time_struct_literals_do_not_depend_on_features() {
-    // Every field is present whether or not `ber-time` is enabled anywhere in the build.
-    let t = UtcTime {
-        year: 1991,
-        month: 5,
-        day: 6,
-        hour: 23,
-        minute: 45,
-        second: 40,
-        utc_offset_minutes: None,
-        local: false,
-    };
-    assert_eq!(t, UtcTime::new(1991, 5, 6, 23, 45, 40).unwrap());
-    let offset = UtcTime { utc_offset_minutes: Some(-420), ..t };
-    let e = encode_to_slice(&offset, &mut [0u8; 32]).unwrap_err();
-    assert_eq!(e.kind(), &ErrorKind::InvalidValue(ValueError::InvalidTime));
-}
-
-#[test]
 fn any_from_der_takes_one_tlv() {
     let any = Any::from_der(h("05 00")).unwrap();
     assert_eq!((any.tag(), any.contents()), (Tag::NULL, &[][..]));
@@ -383,58 +364,28 @@ fn any_from_der_takes_one_tlv() {
     assert_eq!(Any::from_der(&[]).unwrap_err().kind(), &ErrorKind::Truncated);
 }
 
-#[cfg(not(feature = "ber-time"))]
 #[test]
-fn ber_time_forms_need_the_feature() {
-    let bytes = hex("17 11 39 31 30 35 30 36 31 36 34 35 34 30 2D 30 37 30 30");
-    for config in [Config::BER, Config::DER] {
-        assert_eq!(
-            dec::<UtcTime>(&bytes, &config).unwrap_err().kind(),
-            &ErrorKind::InvalidValue(ValueError::InvalidTime)
-        );
+fn ber_only_time_forms_are_rejected() {
+    // UTCTime with a UTC offset, without seconds, and GeneralizedTime without minutes, with a
+    // comma or with no zone: valid BER time syntax, but this library accepts only the DER
+    // forms, under BER as well.
+    for bytes in [
+        hex("17 11 39 31 30 35 30 36 31 36 34 35 34 30 2D 30 37 30 30"),
+        hex("17 0B 39 31 30 35 30 36 32 33 34 35 5A"),
+        hex("18 0B 32 30 32 30 30 31 30 31 31 32 5A"),
+        hex("18 11 32 30 32 30 30 31 30 31 31 32 33 30 34 35 2C 35 5A"),
+        hex("18 0E 32 30 32 30 30 31 30 31 31 32 33 30 34 35"),
+    ] {
+        for config in [Config::BER, Config::DER] {
+            let tag = bytes[0];
+            let kind = if tag == 0x17 {
+                dec::<UtcTime>(&bytes, &config).unwrap_err().kind().clone()
+            } else {
+                dec::<GeneralizedTime>(&bytes, &config).unwrap_err().kind().clone()
+            };
+            assert_eq!(kind, ErrorKind::InvalidValue(ValueError::InvalidTime), "{bytes:02X?}");
+        }
     }
-}
-
-#[cfg(feature = "ber-time")]
-#[test]
-fn ber_time_forms() {
-    let bytes = hex("17 11 39 31 30 35 30 36 31 36 34 35 34 30 2D 30 37 30 30");
-    let t = ber_only::<UtcTime>(&bytes, ErrorKind::InvalidValue(ValueError::InvalidTime));
-    assert_eq!((t.hour, t.minute, t.second, t.utc_offset_minutes), (16, 45, 40, Some(-420)));
-    let t = dec::<UtcTime>(h("17 0B 39 31 30 35 30 36 32 33 34 35 5A"), &Config::BER).unwrap();
-    assert_eq!((t.minute, t.second), (45, 0));
-    let t = dec::<UtcTime>(h("17 0F 39 31 30 35 30 36 32 33 34 35 2B 30 31 33 30"), &Config::BER)
-        .unwrap();
-    assert_eq!(t.utc_offset_minutes, Some(90));
-    let g = |s: &str| {
-        let mut v = vec![0x18, s.len() as u8];
-        v.extend(s.bytes());
-        dec::<GeneralizedTime>(&v, &Config::BER)
-    };
-    let t = g("2020010112Z").unwrap();
-    assert_eq!((t.hour, t.minute, t.second), (12, 0, 0));
-    let t = g("2020010112.5Z").unwrap();
-    assert_eq!((t.hour, t.minute, t.second, t.nanos), (12, 30, 0, 0));
-    let t = g("202001011230,25").unwrap();
-    assert_eq!((t.minute, t.second, t.local), (30, 15, true));
-    let t = g("20200101123045.123456789+0530").unwrap();
-    assert_eq!((t.nanos, t.utc_offset_minutes, t.local), (123_456_789, Some(330), false));
-    let t = g("2020010112-05").unwrap();
-    assert_eq!(t.utc_offset_minutes, Some(-300));
-    assert!(g("2020010124Z").is_err());
-    assert!(g("20200101123045.1234567891Z").is_err());
-    assert!(g("20200101123045.Z").is_err());
-    assert!(g("2020010112+2400").is_err());
-    assert!(g("20200230123045Z").is_err());
-    assert!(g("20200101123045Zjunk").is_err());
-    // DER still rejects them.
-    assert!(
-        dec::<GeneralizedTime>(
-            &[0x18, 0x0B, b'2', b'0', b'2', b'0', b'0', b'1', b'0', b'1', b'1', b'2', b'Z'],
-            &Config::DER
-        )
-        .is_err()
-    );
 }
 
 #[test]

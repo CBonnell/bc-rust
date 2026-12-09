@@ -94,7 +94,7 @@
 //! `derive`, on by default, re-exports the `#[derive(Asn1)]` and `oid!` macros; build with
 //! `default-features = false` to leave the proc-macro dependency out. The others are off by
 //! default: `alloc` adds `Vec`-backed conveniences, `heapless` adds bounded collections and
-//! `encode_to_heapless`, and `ber-time` enables the full BER time grammar. Nothing that
+//! `encode_to_heapless`. Nothing that
 //! encodes needs `alloc`.
 
 #![no_std]
