@@ -326,6 +326,63 @@ fn times() {
     }
 }
 
+// --- Building times and Any (review R2) ---------------------------------------------------
+
+#[test]
+fn time_constructors_check_the_calendar() {
+    let t = UtcTime::new(1991, 5, 6, 23, 45, 40).unwrap();
+    assert_eq!(enc(&t), hex("17 0D 39 31 30 35 30 36 32 33 34 35 34 30 5A"));
+    assert_eq!(dec::<UtcTime>(&enc(&t), &Config::DER).unwrap(), t);
+    let g = GeneralizedTime::new(9999, 12, 31, 23, 59, 59, 0).unwrap();
+    assert_eq!(enc(&g), hex("18 0F 39 39 39 39 31 32 33 31 32 33 35 39 35 39 5A"));
+    assert_eq!(dec::<GeneralizedTime>(&enc(&g), &Config::DER).unwrap(), g);
+    assert_eq!(GeneralizedTime::new(2020, 1, 1, 0, 0, 0, 510_000_000).unwrap().nanos, 510_000_000);
+
+    assert_eq!(UtcTime::new(1991, 5, 6, 24, 0, 0), Err(ValueError::InvalidTime));
+    assert_eq!(UtcTime::new(1991, 4, 31, 0, 0, 0), Err(ValueError::InvalidTime));
+    assert_eq!(UtcTime::new(1949, 12, 31, 23, 59, 59), Err(ValueError::InvalidTime));
+    assert_eq!(UtcTime::new(2050, 1, 1, 0, 0, 0), Err(ValueError::InvalidTime));
+    assert!(UtcTime::new(2000, 2, 29, 0, 0, 0).is_ok());
+    assert_eq!(GeneralizedTime::new(2020, 1, 1, 24, 0, 0, 0), Err(ValueError::InvalidTime));
+    assert_eq!(GeneralizedTime::new(2021, 4, 31, 0, 0, 0, 0), Err(ValueError::InvalidTime));
+    assert_eq!(GeneralizedTime::new(1900, 2, 29, 0, 0, 0, 0), Err(ValueError::InvalidTime));
+    assert_eq!(GeneralizedTime::new(2020, 1, 1, 0, 0, 60, 0), Err(ValueError::InvalidTime));
+    assert_eq!(
+        GeneralizedTime::new(2020, 1, 1, 0, 0, 0, 1_000_000_000),
+        Err(ValueError::InvalidTime)
+    );
+}
+
+#[test]
+fn time_struct_literals_do_not_depend_on_features() {
+    // Every field is present whether or not `ber-time` is enabled anywhere in the build.
+    let t = UtcTime {
+        year: 1991,
+        month: 5,
+        day: 6,
+        hour: 23,
+        minute: 45,
+        second: 40,
+        utc_offset_minutes: None,
+        local: false,
+    };
+    assert_eq!(t, UtcTime::new(1991, 5, 6, 23, 45, 40).unwrap());
+    let offset = UtcTime { utc_offset_minutes: Some(-420), ..t };
+    let e = encode_to_slice(&offset, &mut [0u8; 32]).unwrap_err();
+    assert_eq!(e.kind(), &ErrorKind::InvalidValue(ValueError::InvalidTime));
+}
+
+#[test]
+fn any_from_der_takes_one_tlv() {
+    let any = Any::from_der(h("05 00")).unwrap();
+    assert_eq!((any.tag(), any.contents()), (Tag::NULL, &[][..]));
+    assert_eq!(enc(&any), hex("05 00"));
+    let e = Any::from_der(h("05 00 05 00")).unwrap_err();
+    assert_eq!((e.kind(), e.offset()), (&ErrorKind::TrailingData, 2));
+    assert_eq!(Any::from_der(h("05 81 00")).unwrap_err().kind(), &ErrorKind::NonMinimalLength);
+    assert_eq!(Any::from_der(&[]).unwrap_err().kind(), &ErrorKind::Truncated);
+}
+
 #[cfg(not(feature = "ber-time"))]
 #[test]
 fn ber_time_forms_need_the_feature() {

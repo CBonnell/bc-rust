@@ -22,6 +22,17 @@ impl<'a> Any<'a> {
         Any { header, raw }
     }
 
+    /// An `Any` holding the one DER-encoded TLV in `der`, for building an open-type value
+    /// such as algorithm parameters or an attribute value.
+    ///
+    /// # Errors
+    ///
+    /// Any error decoding one value under [`Config::DER`](crate::Config::DER), and
+    /// [`ErrorKind::TrailingData`] if bytes follow it.
+    pub fn from_der(der: &'a [u8]) -> Result<Self, Error> {
+        crate::decode_from_slice(der, &crate::Config::DER)
+    }
+
     /// The tag.
     pub const fn tag(&self) -> Tag {
         self.header.tag()
