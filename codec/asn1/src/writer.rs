@@ -110,3 +110,23 @@ pub fn encode_to_slice<'b, T: Encode + ?Sized>(
     }
     Ok(&*dst)
 }
+
+/// Encodes `value` as DER into a new [`heapless::Vec`] of capacity `N`, for an owned encoding
+/// without `alloc`.
+///
+/// # Errors
+///
+/// [`ErrorKind::InsufficientSize`](crate::ErrorKind::InsufficientSize) with the size needed
+/// if the encoding is longer than `N`, as [`encode_to_slice`] reports for a short slice, and
+/// whatever `value`'s encoder reports.
+#[cfg(feature = "heapless")]
+pub fn encode_to_heapless<T: Encode + ?Sized, const N: usize>(
+    value: &T,
+) -> Result<heapless::Vec<u8, N>, Error> {
+    let len = value.encoded_len()?;
+    let len = usize::try_from(len).map_err(|_| insufficient(usize::MAX, 0))?;
+    let mut out = heapless::Vec::new();
+    out.resize(len, 0).map_err(|_| insufficient(len, 0))?;
+    encode_to_slice(value, &mut out)?;
+    Ok(out)
+}

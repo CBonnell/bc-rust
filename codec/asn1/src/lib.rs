@@ -65,8 +65,9 @@
 //!
 //! # Features
 //!
-//! `alloc` adds `Vec`-backed conveniences, `heapless` adds bounded collections, `ber-time`
-//! enables the full BER time grammar, and `derive` re-exports the derive macros.
+//! `alloc` adds `Vec`-backed conveniences, `heapless` adds bounded collections and
+//! `encode_to_heapless`, `ber-time` enables the full BER time grammar, and `derive` re-exports
+//! the derive macros. Nothing that encodes needs `alloc`.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -122,6 +123,9 @@ pub use types::{
     StaticTags, TagList, Unknown, UnknownIter, WithRaw,
 };
 pub use writer::{Writer, encode_to_slice};
+
+#[cfg(feature = "heapless")]
+pub use writer::encode_to_heapless;
 
 pub use base128::Base128Int;
 

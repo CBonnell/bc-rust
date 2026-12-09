@@ -102,6 +102,18 @@ fn heapless_vec_is_bounded() {
     assert_eq!(encode_to_slice(&ok, &mut buf).unwrap(), &bytes[..]);
 }
 
+#[cfg(feature = "heapless")]
+#[test]
+fn encode_to_heapless_is_bounded() {
+    let value = OctetString::new(&[1, 2, 3, 4]);
+    let owned = encode_to_heapless::<_, 6>(&value).unwrap();
+    assert_eq!(owned.as_slice(), &hex("04 04 01 02 03 04")[..]);
+    let e = encode_to_heapless::<_, 5>(&value).unwrap_err();
+    let mut short = [0u8; 5];
+    assert_eq!(e, encode_to_slice(&value, &mut short).unwrap_err());
+    assert_eq!(e.kind(), &ErrorKind::InsufficientSize { required: 6 });
+}
+
 fn stream(rules: Rules, steps: &[Step]) -> Result<Vec<u8>, Error> {
     let mut encoder = StreamEncoder::<4>::new(rules);
     let mut out = Vec::new();
