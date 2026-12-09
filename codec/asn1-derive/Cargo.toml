@@ -1,8 +1,11 @@
 [package]
 name = "bouncycastle-asn1-derive"
-version = "0.1.2"
+version.workspace = true
 edition.workspace = true
 description = "Derive and oid! macros for bouncycastle-asn1"
+
+[lints]
+workspace = true
 
 [lib]
 proc-macro = true

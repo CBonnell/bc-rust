@@ -1,8 +1,11 @@
 [package]
 name = "bouncycastle-asn1"
-version = "0.1.2"
+version.workspace = true
 edition.workspace = true
 description = "no_std, no-alloc ASN.1 BER/DER library built on a sans-io tokenizer"
+
+[lints]
+workspace = true
 
 [features]
 default = ["derive"]
