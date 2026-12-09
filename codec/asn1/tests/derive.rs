@@ -682,6 +682,15 @@ fn application_and_private_tags() {
         assert_eq!(enc(&value).unwrap(), bytes);
     }
     assert_eq!(<ClassChoice as StaticTags>::TAGS.len(), 3);
+
+    // The derive cannot name `Class` (this crate depends on it), so it keeps its own copy of
+    // the class codes. The tags it derives must be the ones `Class::code` gives.
+    let tags = <ClassChoice as StaticTags>::TAGS;
+    assert!(tags.contains(&<Implicit<0, u8> as FixedTag>::TAG));
+    assert!(
+        tags.contains(&<ImplicitTagged<{ Class::Application.code() }, 0, u8> as FixedTag>::TAG)
+    );
+    assert!(tags.contains(&<ExplicitTagged<{ Class::Private.code() }, 0, u8> as FixedTag>::TAG));
 }
 
 // --- Type-level tolerances (review R3) ----------------------------------------------------

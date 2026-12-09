@@ -11,16 +11,38 @@ pub enum Tolerance {
     UnsortedSetOf,
 }
 
-/// The class code of context-specific tags, as `Class::code` gives it.
-const CONTEXT: u8 = 2;
+/// The class of an `explicit` or `implicit` tag. Universal is absent: a universal tag belongs
+/// to the type's own `FixedTag` impl, not to a field attribute.
+///
+/// This mirrors `bouncycastle_asn1::Class`, which this crate cannot name: `bouncycastle-asn1`
+/// depends on this crate, so the reverse dependency would be a cycle. [`TagClass::code`] must
+/// agree with `Class::code`; the `application_and_private_tags` test in `asn1/tests/derive.rs`
+/// checks it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TagClass {
+    Application,
+    ContextSpecific,
+    Private,
+}
 
-/// A field's or variant's tagging: the tag number and the class code (1 application, 2
-/// context-specific, 3 private).
+impl TagClass {
+    /// The two-bit class code that `ExplicitTagged` and `ImplicitTagged` take as `CLASS`, as
+    /// `Class::code` gives it.
+    fn code(self) -> u8 {
+        match self {
+            TagClass::Application => 1,
+            TagClass::ContextSpecific => 2,
+            TagClass::Private => 3,
+        }
+    }
+}
+
+/// A field's or variant's tagging: the tag number and its class.
 #[derive(Clone)]
 pub enum Tagging {
     None,
-    Explicit(LitInt, u8),
-    Implicit(LitInt, u8),
+    Explicit(LitInt, TagClass),
+    Implicit(LitInt, TagClass),
 }
 
 impl Tagging {
@@ -31,14 +53,14 @@ impl Tagging {
         let lib = crate::library();
         Some(match self {
             Tagging::None => return None,
-            Tagging::Explicit(n, CONTEXT) => quote!(#lib::Explicit<#n, #ty>),
-            Tagging::Implicit(n, CONTEXT) => quote!(#lib::Implicit<#n, #ty>),
+            Tagging::Explicit(n, TagClass::ContextSpecific) => quote!(#lib::Explicit<#n, #ty>),
+            Tagging::Implicit(n, TagClass::ContextSpecific) => quote!(#lib::Implicit<#n, #ty>),
             Tagging::Explicit(n, class) => {
-                let class = Literal::u8_unsuffixed(*class);
+                let class = Literal::u8_unsuffixed(class.code());
                 quote!(#lib::ExplicitTagged<#class, #n, #ty>)
             }
             Tagging::Implicit(n, class) => {
-                let class = Literal::u8_unsuffixed(*class);
+                let class = Literal::u8_unsuffixed(class.code());
                 quote!(#lib::ImplicitTagged<#class, #n, #ty>)
             }
         })
@@ -163,16 +185,20 @@ pub fn field(attrs: &[Attribute]) -> Result<FieldAttrs> {
     let mut out = FieldAttrs::default();
     let mut defined_by: Option<LitStr> = None;
     let mut set: Option<Type> = None;
-    let mut class: Option<(Ident, u8)> = None;
+    let mut class: Option<(Ident, TagClass)> = None;
     each_meta(attrs, |name, meta| {
         match name.to_string().as_str() {
-            "explicit" => out.tagging = Tagging::Explicit(meta.value()?.parse()?, CONTEXT),
-            "implicit" => out.tagging = Tagging::Implicit(meta.value()?.parse()?, CONTEXT),
+            "explicit" => {
+                out.tagging = Tagging::Explicit(meta.value()?.parse()?, TagClass::ContextSpecific)
+            }
+            "implicit" => {
+                out.tagging = Tagging::Implicit(meta.value()?.parse()?, TagClass::ContextSpecific)
+            }
             "class" => {
                 let value: Ident = meta.value()?.parse()?;
-                let code = match value.to_string().as_str() {
-                    "application" => 1,
-                    "private" => 3,
+                let tag_class = match value.to_string().as_str() {
+                    "application" => TagClass::Application,
+                    "private" => TagClass::Private,
                     "universal" => {
                         return Err(syn::Error::new_spanned(
                             &value,
@@ -187,7 +213,7 @@ pub fn field(attrs: &[Attribute]) -> Result<FieldAttrs> {
                         ));
                     }
                 };
-                class = Some((value, code));
+                class = Some((value, tag_class));
             }
             "default" => out.default = Some(meta.value()?.parse()?),
             "constraint" => out.constraints.push(meta.value()?.parse()?),
@@ -205,10 +231,10 @@ pub fn field(attrs: &[Attribute]) -> Result<FieldAttrs> {
         }
         Ok(())
     })?;
-    if let Some((ident, code)) = class {
+    if let Some((ident, tag_class)) = class {
         out.tagging = match out.tagging {
-            Tagging::Explicit(n, _) => Tagging::Explicit(n, code),
-            Tagging::Implicit(n, _) => Tagging::Implicit(n, code),
+            Tagging::Explicit(n, _) => Tagging::Explicit(n, tag_class),
+            Tagging::Implicit(n, _) => Tagging::Implicit(n, tag_class),
             Tagging::None => {
                 return Err(syn::Error::new_spanned(
                     ident,
