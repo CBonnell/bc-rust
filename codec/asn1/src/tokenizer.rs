@@ -130,10 +130,11 @@ enum Next<'a> {
     Wait(StepKind<'a>),
 }
 
-/// The sans-io pull tokenizer.
+/// A pull tokenizer: the caller supplies input in chunks and receives [`Event`]s; it does no
+/// I/O itself.
 ///
-/// `DEPTH` is the number of values that may be open at once. It sizes the tokenizer's stack.
-/// A level can cost an attacker as little as two bytes (a BER indefinite-length header, with
+/// `DEPTH` is the number of values that may be open at once; the tokenizer's size grows with
+/// it (see the crate's Memory Usage table). A level can cost an attacker as little as two bytes (a BER indefinite-length header, with
 /// the closing octets never sent), so raising it exposes deeper nesting costs; X.509 needs
 /// about 10.
 ///

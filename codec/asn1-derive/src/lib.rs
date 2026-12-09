@@ -90,6 +90,8 @@ mod structs;
 /// - `implicit` on a CHOICE or `Any` doesn't compile.
 /// - `SIZE` applies only to types that are `SizeConstrainable`, a value range to
 ///   `RangeConstrainable` types, and `FROM` to `AlphabetConstrainable` types.
+/// - A constraint that needs more than `MAX_INTERVALS` disjoint intervals, or a CHOICE with
+///   more than `TagList::CAPACITY` alternative tags, doesn't compile.
 ///
 /// # Constraints
 ///

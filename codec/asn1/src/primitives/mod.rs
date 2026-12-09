@@ -33,12 +33,13 @@ pub trait ContentCodec<'a>: Sized {
     /// Writes the contents in DER and returns the number of bytes written.
     fn encode_content(&self, out: &mut [u8]) -> Result<usize, Error>;
 
-    /// For types whose value borrows nothing: the longest contents a BER constructed
-    /// encoding may be copied into (at most 32). `0` means a constructed encoding is
-    /// [`ErrorKind::ConstructedNotAllowed`](crate::ErrorKind::ConstructedNotAllowed).
+    /// The longest contents, at most 32 octets, accepted in a BER constructed encoding; only
+    /// for types that don't borrow their contents. `0`, the default, rejects the constructed
+    /// form with [`ErrorKind::ConstructedNotAllowed`](crate::ErrorKind::ConstructedNotAllowed).
     const MAX_COPY_LEN: usize = 0;
 
-    /// Decodes from the copy of a constructed encoding's segments.
+    /// Decodes the joined contents of a BER constructed encoding. Called only when
+    /// [`MAX_COPY_LEN`](ContentCodec::MAX_COPY_LEN) is non-zero.
     fn decode_from_copy(content: &[u8], rules: Rules) -> Result<Self, ValueError> {
         let _ = (content, rules);
         Err(ValueError::InvalidLength)

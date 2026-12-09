@@ -416,7 +416,7 @@ pub trait StaticTags {
 }
 
 impl<T: FixedTag> StaticTags for T {
-    const TAGS: TagList = TagList::EMPTY.with(T::TAG);
+    const TAGS: TagList = TagList::single(T::TAG);
 }
 
 impl StaticTags for Any<'_> {
@@ -437,28 +437,40 @@ impl TagList {
     /// The empty list.
     pub const EMPTY: TagList = TagList { tags: [Tag::EOC; TagList::CAPACITY], len: 0 };
 
-    /// This list plus `tag`.
-    #[allow(clippy::panic, clippy::indexing_slicing)]
-    pub const fn with(mut self, tag: Tag) -> Self {
+    /// The list holding only `tag`.
+    #[allow(clippy::indexing_slicing)]
+    pub const fn single(tag: Tag) -> Self {
+        let mut list = Self::EMPTY;
+        list.tags[0] = tag;
+        list.len = 1;
+        list
+    }
+
+    /// This list plus `tag`; `None` if the list already holds [`CAPACITY`](Self::CAPACITY)
+    /// tags.
+    #[allow(clippy::indexing_slicing)]
+    pub const fn with(mut self, tag: Tag) -> Option<Self> {
         if self.len == Self::CAPACITY {
-            panic!("too many alternative tags");
+            return None;
         }
         self.tags[self.len] = tag;
         self.len += 1;
-        self
+        Some(self)
     }
 
-    /// This list followed by `other`.
-    pub const fn extend(mut self, other: &TagList) -> Self {
+    /// This list followed by `other`; `None` if the result would exceed
+    /// [`CAPACITY`](Self::CAPACITY) tags.
+    pub const fn extend(mut self, other: &TagList) -> Option<Self> {
         let mut i = 0;
         while i < other.len {
             #[allow(clippy::indexing_slicing)]
-            {
-                self = self.with(other.tags[i]);
-            }
+            let Some(next) = self.with(other.tags[i]) else {
+                return None;
+            };
+            self = next;
             i += 1;
         }
-        self
+        Some(self)
     }
 
     /// The first tag, or the end-of-contents tag if the list is empty.
@@ -522,7 +534,7 @@ impl TagList {
 
 /// Collects the present components of a SET and yields them in DER order: ascending by tag.
 ///
-/// Support for derived code.
+/// Used by `#[derive(Asn1)]` for SET types; rarely needed directly.
 #[derive(Clone, Debug)]
 pub struct SetOrder<const N: usize> {
     items: [(Tag, usize); N],

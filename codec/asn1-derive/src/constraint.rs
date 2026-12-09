@@ -11,6 +11,14 @@ pub enum Kind {
     From,
 }
 
+/// `a.op(&b)` on interval sets. The result is always const-evaluated, so a set past
+/// `MAX_INTERVALS` fails the build.
+fn set_op(a: &TokenStream, op: &str, b: &TokenStream) -> TokenStream {
+    let op = syn::Ident::new(op, Span::call_site());
+    let msg = "constraint is too complex: more than MAX_INTERVALS disjoint intervals";
+    quote!(#a.#op(&#b).expect(#msg))
+}
+
 pub struct Compiled {
     pub kind: Kind,
     pub set: TokenStream,
@@ -187,7 +195,7 @@ impl Parser {
         let mut left = self.intersection()?;
         while self.eat(&Tok::Pipe) || self.take_keyword("UNION") {
             let right = self.intersection()?;
-            left = self.combine(left, right, |a, b| quote!(#a.union(&#b)))?;
+            left = self.combine(left, right, |a, b| set_op(a, "union", b))?;
         }
         Ok(left)
     }
@@ -205,7 +213,7 @@ impl Parser {
         let mut left = self.except()?;
         while self.eat(&Tok::Caret) || self.take_keyword("INTERSECTION") {
             let right = self.except()?;
-            left = self.combine(left, right, |a, b| quote!(#a.intersection(&#b)))?;
+            left = self.combine(left, right, |a, b| set_op(a, "intersection", b))?;
         }
         Ok(left)
     }
@@ -214,7 +222,7 @@ impl Parser {
         let mut left = self.atom()?;
         while self.take_keyword("EXCEPT") {
             let right = self.atom()?;
-            left = self.combine(left, right, |a, b| quote!(#a.except(&#b)))?;
+            left = self.combine(left, right, |a, b| set_op(a, "except", b))?;
         }
         Ok(left)
     }
@@ -232,7 +240,7 @@ impl Parser {
             let excluded = self.atom()?;
             let all = quote!(::bouncycastle_asn1::IntervalSet::ALL);
             let set = &excluded.1;
-            return Ok((excluded.0, quote!(#all.except(&#set))));
+            return Ok((excluded.0, set_op(&all, "except", set)));
         }
         for (word, advice) in [
             ("CONTAINING", "use the `Containing<'a, T>` field type instead"),
@@ -312,7 +320,8 @@ impl Parser {
             let mut set = quote!(::bouncycastle_asn1::IntervalSet::EMPTY);
             for c in s.chars() {
                 let v = c as u32 as i128;
-                set = quote!(#set.union(&::bouncycastle_asn1::IntervalSet::single(#v)));
+                let single = quote!(::bouncycastle_asn1::IntervalSet::single(#v));
+                set = set_op(&set, "union", &single);
             }
             return Ok((Kind::From, set));
         }

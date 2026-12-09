@@ -1,8 +1,4 @@
-//! Layer 3: event filters.
-//!
-//! Filters wrap any [`EventSource`] and implement it themselves, so they stack. Put
-//! [`ContentValidator`] closest to the tokenizer and [`StringReassembler`] outside it:
-//! `StringReassembler::new(ContentValidator::new(Tokenizer::<32>::new(config)))`.
+//! Event filters; documented on the public `stream` module.
 
 use crate::header::{is_string_type, segment_tag};
 use crate::primitives::strings::{
@@ -203,12 +199,11 @@ impl BitSegments {
 /// Validates universal-tagged primitive contents as they pass, under the active rules of the
 /// value.
 ///
-/// - BOOLEAN, INTEGER, ENUMERATED, NULL, OID and RELATIVE-OID are gathered whole and checked
-///   by their [`ContentCodec`]; the caller's buffer must hold the largest such value.
-/// - UTCTime and GeneralizedTime contents are copied into a 32-byte array across every segment
-///   and checked at the outer `End`.
-/// - Strings are checked incrementally: UTF-8 carries up to 3 bytes of state across chunks,
-///   character sets are checked per byte, and BMPString and UniversalString lengths at the end.
+/// - BOOLEAN, INTEGER, ENUMERATED, NULL, OID and RELATIVE-OID arrive as a single `Content`
+///   event once complete, so the input buffer must be able to hold the largest such value.
+/// - UTCTime and GeneralizedTime are checked when they end.
+/// - Character strings are checked as they arrive, including characters split across chunks;
+///   BMPString and UniversalString lengths are checked when they end.
 /// - BIT STRING checks the unused-bits octet of each segment and, under DER, the padding.
 /// - Context-specific, application and private tags pass through unchecked.
 ///
@@ -403,7 +398,7 @@ struct Outer {
 ///
 /// It applies to every universal string type: OCTET STRING, BIT STRING, all character strings,
 /// and UTCTime and GeneralizedTime. Segments are BIT STRINGs for BIT STRING and OCTET STRINGs
-/// otherwise, nested to any depth within the stack limit.
+/// otherwise, nested to any depth within the tokenizer's `DEPTH`.
 ///
 /// For BIT STRING, every segment except the last must have zero unused bits. The Content chunks
 /// of a BIT STRING, reassembled or not, carry the data octets alone with every unused-bits

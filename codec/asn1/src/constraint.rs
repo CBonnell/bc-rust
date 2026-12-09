@@ -11,7 +11,8 @@ pub trait SizeConstrainable {
 
 /// Types a value-range constraint applies to.
 pub trait RangeConstrainable {
-    /// Compares the value with `bound`, without converting the value to a fixed width.
+    /// Compares the value with `bound`. A value outside the range of `i128` must still
+    /// compare correctly, as greater or less than every bound.
     fn cmp_bound(&self, bound: i128) -> Ordering;
 }
 
@@ -21,20 +22,22 @@ pub trait AlphabetConstrainable {
     fn constraint_chars(&self) -> impl Iterator<Item = char>;
 }
 
-/// The most disjoint intervals a constraint can normalize to.
+/// The most disjoint intervals an [`IntervalSet`] holds.
 pub const MAX_INTERVALS: usize = 32;
 
-/// A sorted list of disjoint closed intervals of `i128`, built by `const fn` constructors so
-/// that constraint expressions are normalized at compile time.
+/// A set of `i128` values, such as the values or sizes a constraint allows.
 ///
-/// A constraint more complex than [`MAX_INTERVALS`] intervals fails const evaluation.
+/// The constructors are `const fn`, so a constraint is evaluated at compile time.
+/// [`union`](Self::union), [`intersection`](Self::intersection) and [`except`](Self::except)
+/// return `None` when the result needs more than [`MAX_INTERVALS`] disjoint intervals;
+/// `#[derive(Asn1)]` turns that into a compile error.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct IntervalSet {
     ranges: [(i128, i128); MAX_INTERVALS],
     len: usize,
 }
 
-#[allow(clippy::indexing_slicing, clippy::panic)]
+#[allow(clippy::indexing_slicing)]
 impl IntervalSet {
     /// The empty set.
     pub const EMPTY: IntervalSet = IntervalSet { ranges: [(0, 0); MAX_INTERVALS], len: 0 };
@@ -57,16 +60,19 @@ impl IntervalSet {
         set
     }
 
-    const fn push(&mut self, lo: i128, hi: i128) {
+    /// Appends `lo..=hi`; `false` if the set is full.
+    const fn push(&mut self, lo: i128, hi: i128) -> bool {
         if self.len == MAX_INTERVALS {
-            panic!("constraint is too complex: too many disjoint intervals");
+            return false;
         }
         self.ranges[self.len] = (lo, hi);
         self.len += 1;
+        true
     }
 
-    /// The values in either set.
-    pub const fn union(&self, other: &Self) -> Self {
+    /// The values in either set; `None` if the result needs more than [`MAX_INTERVALS`]
+    /// intervals.
+    pub const fn union(&self, other: &Self) -> Option<Self> {
         let mut out = Self::EMPTY;
         let (mut a, mut b) = (0, 0);
         let mut pending: Option<(i128, i128)> = None;
@@ -84,20 +90,25 @@ impl IntervalSet {
                     Some((lo, if next.1 > hi { next.1 } else { hi }))
                 }
                 Some((lo, hi)) => {
-                    out.push(lo, hi);
+                    if !out.push(lo, hi) {
+                        return None;
+                    }
                     Some(next)
                 }
                 None => Some(next),
             };
         }
-        if let Some((lo, hi)) = pending {
-            out.push(lo, hi);
+        if let Some((lo, hi)) = pending
+            && !out.push(lo, hi)
+        {
+            return None;
         }
-        out
+        Some(out)
     }
 
-    /// The values in both sets.
-    pub const fn intersection(&self, other: &Self) -> Self {
+    /// The values in both sets; `None` if the result needs more than [`MAX_INTERVALS`]
+    /// intervals.
+    pub const fn intersection(&self, other: &Self) -> Option<Self> {
         let mut out = Self::EMPTY;
         let (mut a, mut b) = (0, 0);
         while a < self.len && b < other.len {
@@ -111,8 +122,8 @@ impl IntervalSet {
             } else {
                 other.ranges[b].1
             };
-            if lo <= hi {
-                out.push(lo, hi);
+            if lo <= hi && !out.push(lo, hi) {
+                return None;
             }
             if self.ranges[a].1 < other.ranges[b].1 {
                 a += 1;
@@ -120,11 +131,12 @@ impl IntervalSet {
                 b += 1;
             }
         }
-        out
+        Some(out)
     }
 
-    /// The values in this set but not in `other`.
-    pub const fn except(&self, other: &Self) -> Self {
+    /// The values in this set but not in `other`; `None` if the result needs more than
+    /// [`MAX_INTERVALS`] intervals.
+    pub const fn except(&self, other: &Self) -> Option<Self> {
         let mut out = Self::EMPTY;
         let mut a = 0;
         while a < self.len {
@@ -135,8 +147,8 @@ impl IntervalSet {
             while b < other.len && !exhausted {
                 let (b_lo, b_hi) = other.ranges[b];
                 if b_hi >= cursor && b_lo <= hi {
-                    if b_lo > cursor {
-                        out.push(cursor, b_lo - 1);
+                    if b_lo > cursor && !out.push(cursor, b_lo - 1) {
+                        return None;
                     }
                     if b_hi >= hi {
                         exhausted = true;
@@ -146,12 +158,12 @@ impl IntervalSet {
                 }
                 b += 1;
             }
-            if !exhausted {
-                out.push(cursor, hi);
+            if !exhausted && !out.push(cursor, hi) {
+                return None;
             }
             a += 1;
         }
-        out
+        Some(out)
     }
 
     /// `lo..hi` with the endpoints excluded: `lo <.. <hi`.
@@ -179,8 +191,8 @@ impl IntervalSet {
         false
     }
 
-    /// Whether a value that compares with `cmp` is in the set; one binary search, without
-    /// converting the value to a fixed width.
+    /// Whether a value is in the set, where `cmp` compares that value with a bound. Works for
+    /// values outside the range of `i128`.
     pub fn contains_by(&self, cmp: impl Fn(i128) -> Ordering) -> bool {
         let ranges = self.ranges.get(..self.len).unwrap_or(&[]);
         ranges

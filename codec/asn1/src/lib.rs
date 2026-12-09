@@ -1,21 +1,22 @@
-//! A `no_std`, no-alloc ASN.1 BER and DER library built on a sans-io pull tokenizer.
+//! A `no_std` ASN.1 BER and DER library that needs no allocator and can decode input of any
+//! size in constant memory, for uses such as X.509 and CMS, including streaming verification
+//! of large CRLs and signed firmware on embedded devices.
 //!
-//! Its first consumers are X.509 and CMS, including streaming verification of large CRLs and
-//! signed firmware on embedded devices.
+//! # Overview
 //!
-//! # Layers
-//!
-//! - **Foundations**: [`Error`], [`Config`], [`Rules`].
-//! - **Codecs** ([`codec`]: [`base128`], [`Identifier`], [`Length`], [`Header`]): pure
-//!   functions over slices that every other layer shares.
-//! - **Tokenizer** ([`stream`]: [`Tokenizer`], [`EventSource`]): a sans-io stream of
-//!   header/content/end events in constant memory.
-//! - **Filters** ([`stream`]: [`ContentValidator`], [`StringReassembler`]): optional event
-//!   transformers; [`Tokenizer::validating`] builds the standard stack.
-//! - **Primitives** ([`Int`], [`Oid`], [`BitString`], …): one type per universal primitive.
-//! - **Typed decoding** ([`SliceReader`], [`Decode`], [`Encode`]): zero-copy decoding from a
-//!   complete buffer.
-//! - **Encoding** ([`Writer`], [`encode_to_slice`], [`StreamEncoder`]): two-pass DER encoding.
+//! - **Configuration**: [`Config`] and [`Rules`] choose BER or DER and set decoding limits;
+//!   every failure is an [`Error`].
+//! - **Typed decoding** ([`decode_from_slice`], [`SliceReader`], [`Decode`]): zero-copy
+//!   decoding of a complete buffer into Rust types, written by hand or with `#[derive(Asn1)]`.
+//! - **Encoding** ([`encode_to_slice`], [`Writer`], [`Encode`]): DER encoding into a
+//!   caller-provided buffer.
+//! - **Primitives** ([`Int`], [`Oid`], [`BitString`], …): one type per universal type.
+//! - **Streaming** ([`stream`]): decoding and encoding in constant memory. A [`Tokenizer`]
+//!   turns input supplied in chunks into header, content and end events;
+//!   [`Tokenizer::validating`] adds content validation and string reassembly;
+//!   [`StreamEncoder`] writes values piece by piece.
+//! - **Low-level codecs** ([`codec`]): identifier, length and header octets and base-128
+//!   numbers.
 //!
 //! # Usage Examples
 //!
@@ -62,7 +63,8 @@
 //! Strict DER is the default. Every limit ([`Config::with_max_value_len`],
 //! [`Config::with_max_tag_number`], the tokenizer's `DEPTH`) bounds what hostile input can
 //! make the parser do; raise them only for a known schema. Nothing panics, nothing allocates
-//! in the core, and decoding never sorts or re-encodes.
+//! unless you decode into a `Vec` with the `alloc` feature, and decoding never sorts or
+//! re-encodes, so what you verify is exactly the input.
 //!
 //! # Memory Usage
 //!
@@ -119,6 +121,11 @@ mod writer;
 pub mod codec;
 
 /// Constant-memory decoding and encoding of input of any size.
+///
+/// Filters wrap any [`EventSource`] and implement it themselves, so they stack. Put
+/// [`ContentValidator`] closest to the tokenizer and [`StringReassembler`] outside it:
+/// `StringReassembler::new(ContentValidator::new(Tokenizer::<32>::new(config)))`, which is
+/// what [`Tokenizer::validating`] builds.
 pub mod stream {
     pub use crate::filters::{ContentValidator, StringReassembler, ValidatingTokenizer};
     pub use crate::stream_encoder::StreamEncoder;

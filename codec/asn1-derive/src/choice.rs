@@ -175,7 +175,8 @@ pub fn expand(
         }
 
         impl #plain_impl #lib::StaticTags for #name #plain_ty #plain_where {
-            const TAGS: #lib::TagList = #lib::TagList::EMPTY #( .extend(&#tag_lists) )*;
+            const TAGS: #lib::TagList =
+                #lib::TagList::EMPTY #( .extend(&#tag_lists).expect("too many alternative tags") )*;
         }
 
         impl #plain_impl #lib::Encode for #name #plain_ty #plain_where {

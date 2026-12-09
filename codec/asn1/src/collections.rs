@@ -90,7 +90,7 @@ macro_rules! collection {
         }
 
         impl<'a, T> $name<'a, T> {
-            /// The built form over `items`, which are encoded in the given order.
+            /// A collection over `items`, which are encoded in the given order.
             pub const fn from_slice(items: &'a [T]) -> Self {
                 $name { inner: Inner::Items(items) }
             }
@@ -166,8 +166,8 @@ macro_rules! collection {
         }
 
         impl<'a, T> $iter<'a, T> {
-            /// The tolerances used by the elements decoded so far; always none for the built
-            /// form.
+            /// The tolerances used by the elements decoded so far; always none for a
+            /// collection made with `from_slice`.
             pub fn deviations(&self) -> &Deviations {
                 match &self.inner {
                     IterInner::Encoded(reader) => reader.deviations(),
@@ -368,8 +368,7 @@ slice_collection!(
 /// Sorts `items` into DER SET OF order, the ascending order of their encodings, without
 /// allocating.
 ///
-/// `scratch` must hold the two largest encodings among `items` at once; the comparison
-/// encodes both operands into it.
+/// `scratch` must be large enough to hold the two largest encodings among `items` together.
 ///
 /// # Errors
 ///

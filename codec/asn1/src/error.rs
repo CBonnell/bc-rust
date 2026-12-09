@@ -84,8 +84,8 @@ pub enum ErrorKind {
     IndefiniteNotAllowed,
     /// Indefinite length on a primitive value.
     IndefiniteOnPrimitive,
-    /// A constructed string encoding under DER, or reaching a typed decoder that needs
-    /// contiguous contents.
+    /// A constructed string encoding under DER, or, under BER, a constructed encoding decoded
+    /// as a type that borrows its contents, such as [`OctetString`](crate::OctetString).
     ConstructedNotAllowed,
     /// A universal type with a fixed form uses the other one, such as a primitive SEQUENCE or a
     /// constructed INTEGER.

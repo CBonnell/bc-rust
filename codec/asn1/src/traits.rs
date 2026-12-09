@@ -66,7 +66,8 @@ pub trait MatchTag {
 /// Decodes a value from its contents only, which enables IMPLICIT tagging.
 pub trait DecodeValue<'a>: Sized {
     /// Decodes from `contents`, a reader over exactly the contents of the value whose header
-    /// is `header`. It shares the parent's configuration and deviation record.
+    /// is `header`. It has the enclosing reader's configuration, and any tolerance it uses is
+    /// reported by the enclosing reader's [`deviations`](SliceReader::deviations).
     fn decode_value(header: &Header<'a>, contents: &mut SliceReader<'a>) -> Result<Self, Error>;
 }
 

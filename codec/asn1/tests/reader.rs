@@ -428,7 +428,7 @@ fn any_reencodes_minimally() {
 fn tag_list_distinctness() {
     const A: TagList = <u8 as StaticTags>::TAGS;
     const B: TagList = <OctetString as StaticTags>::TAGS;
-    const BOTH: TagList = A.extend(&B);
+    const BOTH: TagList = A.extend(&B).unwrap();
     const OK: bool = TagList::all_distinct(&[&A, &B]);
     const DUP: bool = TagList::all_distinct(&[&A, &BOTH]);
     const { assert!(OK) };
@@ -436,6 +436,17 @@ fn tag_list_distinctness() {
     assert!(<Any as StaticTags>::TAGS.is_empty());
     assert_eq!(BOTH.len(), 2);
     assert!(BOTH.contains(&Tag::INTEGER));
+}
+
+#[test]
+fn tag_list_overflow_is_none() {
+    let mut full = TagList::EMPTY;
+    for n in 0..TagList::CAPACITY as u32 {
+        full = full.with(Tag::context(n)).unwrap();
+    }
+    assert!(full.clone().with(Tag::context(1000)).is_none());
+    assert!(full.extend(&TagList::single(Tag::INTEGER)).is_none());
+    assert!(TagList::EMPTY.extend(&TagList::single(Tag::INTEGER)).is_some());
 }
 
 fn codec_round_trip<'a, T: ContentCodec<'a>>(bytes: &'a [u8]) -> Result<(), TestCaseError> {

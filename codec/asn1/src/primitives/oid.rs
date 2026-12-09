@@ -49,8 +49,9 @@ const fn validate_components(mut bytes: &[u8]) -> Result<(), ValueError> {
     if at_start { Ok(()) } else { Err(ValueError::OidTruncated) }
 }
 
-/// An OBJECT IDENTIFIER, storing the validated encoding so equality and hashing are byte
-/// comparisons.
+/// An OBJECT IDENTIFIER, borrowing its validated encoding.
+///
+/// Equality, ordering and hashing compare encodings, so ordering is not numeric arc order.
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub struct Oid<'a> {
     bytes: &'a [u8],
@@ -100,7 +101,7 @@ impl<'a> Oid<'a> {
         self.bytes
     }
 
-    /// The arcs, lazily. The first subidentifier yields two arcs.
+    /// The arcs, decoded lazily.
     pub fn arcs(&self) -> Arcs<'a> {
         Arcs { rest: self.bytes, pending: None, split_first: true }
     }

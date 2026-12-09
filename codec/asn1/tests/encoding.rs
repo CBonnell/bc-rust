@@ -289,15 +289,18 @@ fn stream_encoder_insufficient_size_changes_nothing() {
 
 #[test]
 fn interval_sets() {
-    const A: IntervalSet = IntervalSet::range(0, 10).union(&IntervalSet::range(20, 30));
-    const B: IntervalSet = A.except(&IntervalSet::single(25));
-    const C: IntervalSet = A.intersection(&IntervalSet::range(5, 25));
-    const D: IntervalSet = IntervalSet::ALL.except(&IntervalSet::range(3, 4));
+    const A: IntervalSet = IntervalSet::range(0, 10).union(&IntervalSet::range(20, 30)).unwrap();
+    const B: IntervalSet = A.except(&IntervalSet::single(25)).unwrap();
+    const C: IntervalSet = A.intersection(&IntervalSet::range(5, 25)).unwrap();
+    const D: IntervalSet = IntervalSet::ALL.except(&IntervalSet::range(3, 4)).unwrap();
     const SIZES: IntervalSet = IntervalSet::single(6)
         .union(&IntervalSet::single(8))
+        .unwrap()
         .union(&IntervalSet::single(12))
-        .union(&IntervalSet::single(16));
-    const OVERLAP: IntervalSet = IntervalSet::range(0, 5).union(&IntervalSet::range(6, 9));
+        .unwrap()
+        .union(&IntervalSet::single(16))
+        .unwrap();
+    const OVERLAP: IntervalSet = IntervalSet::range(0, 5).union(&IntervalSet::range(6, 9)).unwrap();
     let members = |s: &IntervalSet| (-2..40).filter(|&v| s.contains(v)).collect::<Vec<i128>>();
     assert_eq!(members(&A), (0..=10).chain(20..=30).collect::<Vec<_>>());
     assert_eq!(members(&B), (0..=10).chain(20..=24).chain(26..=30).collect::<Vec<_>>());
@@ -306,7 +309,7 @@ fn interval_sets() {
     assert!(D.contains(i128::MIN) && D.contains(i128::MAX));
     assert_eq!(members(&SIZES), [6, 8, 12, 16]);
     assert_eq!(members(&OVERLAP), (0..=9).collect::<Vec<_>>(), "adjacent intervals merge");
-    assert!(IntervalSet::EMPTY.union(&IntervalSet::EMPTY) == IntervalSet::EMPTY);
+    assert!(IntervalSet::EMPTY.union(&IntervalSet::EMPTY) == Some(IntervalSet::EMPTY));
     assert!(
         IntervalSet::open_range(0, 10).contains(1) && !IntervalSet::open_range(0, 10).contains(0)
     );
@@ -331,6 +334,19 @@ fn interval_sets() {
     ));
 }
 
+#[test]
+fn interval_set_overflow_is_none() {
+    // MAX_INTERVALS disjoint points fill the set.
+    let mut full = IntervalSet::EMPTY;
+    for i in 0..MAX_INTERVALS as i128 {
+        full = full.union(&IntervalSet::single(2 * i)).unwrap();
+    }
+    assert!(full.union(&IntervalSet::single(1000)).is_none());
+    assert!(full.union(&IntervalSet::single(1)).is_some(), "merging stays within capacity");
+    assert!(IntervalSet::ALL.except(&full).is_none());
+    assert_eq!(full.intersection(&IntervalSet::ALL), Some(full.clone()));
+}
+
 proptest! {
     #[test]
     fn interval_algebra_matches_set_semantics(
@@ -338,14 +354,14 @@ proptest! {
         b in proptest::collection::vec((0i128..60, 0i128..8), 0..5),
     ) {
         let build = |parts: &[(i128, i128)]| {
-            parts.iter().fold(IntervalSet::EMPTY, |acc, &(lo, len)| acc.union(&IntervalSet::range(lo, lo + len)))
+            parts.iter().fold(IntervalSet::EMPTY, |acc, &(lo, len)| acc.union(&IntervalSet::range(lo, lo + len)).unwrap())
         };
         let (sa, sb) = (build(&a), build(&b));
         for v in -2..70 {
             let (ia, ib) = (sa.contains(v), sb.contains(v));
-            prop_assert_eq!(sa.union(&sb).contains(v), ia || ib);
-            prop_assert_eq!(sa.intersection(&sb).contains(v), ia && ib);
-            prop_assert_eq!(sa.except(&sb).contains(v), ia && !ib);
+            prop_assert_eq!(sa.union(&sb).unwrap().contains(v), ia || ib);
+            prop_assert_eq!(sa.intersection(&sb).unwrap().contains(v), ia && ib);
+            prop_assert_eq!(sa.except(&sb).unwrap().contains(v), ia && !ib);
         }
     }
 
