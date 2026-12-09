@@ -336,3 +336,40 @@ proptest! {
         prop_assert_eq!(&out[..used], &expected[..]);
     }
 }
+
+// --- Encoding conveniences (review R16, R17) ----------------------------------------------
+
+#[test]
+fn identifier_of_and_write_header_of() {
+    assert_eq!(Identifier::of::<Int>(), id(Tag::INTEGER, false));
+    assert_eq!(Identifier::of::<SetOf<Int>>(), id(Tag::SET, true));
+    assert_eq!(Identifier::of::<Explicit<3, Int>>(), id(Tag::context(3), true));
+    let mut buf = [0u8; 2];
+    let mut w = Writer::new(&mut buf);
+    w.write_header_of::<SequenceOf<Int>>(0).unwrap();
+    assert_eq!(buf, [0x30, 0x00]);
+}
+
+#[test]
+fn named_bits_from_a_mask() {
+    let mut scratch = [0xEE; 8];
+    let mut der = |mask: u64| {
+        let bits = NamedBits::from_bits(mask, &mut scratch);
+        let mut out = [0u8; 16];
+        encode_to_slice(&bits, &mut out).unwrap().to_vec()
+    };
+    // keyCertSign (5) and cRLSign (6).
+    assert_eq!(der(1 << 5 | 1 << 6), hex("03 02 01 06"));
+    // digitalSignature only: the design document's KeyUsage vector.
+    assert_eq!(der(1), hex("03 02 07 80"));
+    assert_eq!(der(0), hex("03 01 00"));
+    // decipherOnly (8) spills into a second octet.
+    assert_eq!(der(1 << 8 | 1), hex("03 03 07 80 80"));
+    assert_eq!(der(u64::MAX), hex("03 09 00 FF FF FF FF FF FF FF FF"));
+    assert_eq!(der(1 << 63), hex("03 09 00 00 00 00 00 00 00 00 01"));
+
+    let mut scratch = [0u8; 8];
+    let bits = NamedBits::from_bits(0b1010_0001, &mut scratch);
+    assert_eq!(bits.as_bit_string().ones().collect::<Vec<_>>(), [0, 5, 7]);
+    assert!(bits.is_set(7) && !bits.is_set(6) && !bits.is_set(8));
+}

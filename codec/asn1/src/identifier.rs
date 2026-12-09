@@ -134,6 +134,11 @@ pub struct Identifier {
 }
 
 impl Identifier {
+    /// The identifier of `T`'s encoding: its tag and form.
+    pub const fn of<T: crate::FixedTag>() -> Identifier {
+        Identifier { tag: T::TAG, constructed: T::CONSTRUCTED }
+    }
+
     /// Decodes identifier octets from the start of `input`, returning them and the number of
     /// bytes used. Error offsets are relative to `input`.
     ///

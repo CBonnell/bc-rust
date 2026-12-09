@@ -1,7 +1,7 @@
 //! Layer 6: encoding.
 
 use crate::util::{insufficient, saturating_to_u64};
-use crate::{Encode, Error, Identifier, Length};
+use crate::{Encode, Error, FixedTag, Identifier, Length};
 
 /// A forward writer into a caller-provided slice.
 ///
@@ -34,6 +34,16 @@ impl<'b> Writer<'b> {
         id.encode(id_out)?;
         length.encode(length_out)?;
         Ok(())
+    }
+
+    /// Writes the header of a `T` whose contents are `len` bytes long: `T`'s identifier and
+    /// the definite length `len`.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::InsufficientSize`](crate::ErrorKind::InsufficientSize).
+    pub fn write_header_of<T: FixedTag>(&mut self, len: u64) -> Result<(), Error> {
+        self.write_header(Identifier::of::<T>(), len)
     }
 
     /// Writes `bytes`.
