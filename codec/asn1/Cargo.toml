@@ -5,7 +5,7 @@ edition.workspace = true
 description = "no_std, no-alloc ASN.1 BER/DER library built on a sans-io tokenizer"
 
 [features]
-default = []
+default = ["derive"]
 alloc = []
 heapless = ["dep:heapless"]
 ber-time = []

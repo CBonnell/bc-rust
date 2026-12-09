@@ -37,6 +37,26 @@
 //! # Ok::<(), bouncycastle_asn1::Error>(())
 //! ```
 //!
+//! The same with the derive, which the default `derive` feature provides:
+//!
+//! ```
+//! use bouncycastle_asn1::{Any, Asn1, Config, Oid, decode_from_slice, encode_to_slice, oid};
+//!
+//! #[derive(Asn1)]
+//! struct AlgorithmIdentifier<'a> {
+//!     algorithm: Oid<'a>,
+//!     parameters: Option<Any<'a>>,
+//! }
+//!
+//! let der = [
+//!     0x30, 0x0D, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B, 0x05, 0x00,
+//! ];
+//! let id: AlgorithmIdentifier = decode_from_slice(&der, &Config::DER)?;
+//! assert_eq!(id.algorithm, oid!("1.2.840.113549.1.1.11"));
+//! assert_eq!(encode_to_slice(&id, &mut [0u8; 15])?, der);
+//! # Ok::<(), bouncycastle_asn1::Error>(())
+//! ```
+//!
 //! # Security Considerations
 //!
 //! Strict DER is the default. Every limit ([`Config::with_max_value_len`],
@@ -65,9 +85,11 @@
 //!
 //! # Features
 //!
-//! `alloc` adds `Vec`-backed conveniences, `heapless` adds bounded collections and
-//! `encode_to_heapless`, `ber-time` enables the full BER time grammar, and `derive` re-exports
-//! the derive macros. Nothing that encodes needs `alloc`.
+//! `derive`, on by default, re-exports the `#[derive(Asn1)]` and `oid!` macros; build with
+//! `default-features = false` to leave the proc-macro dependency out. The others are off by
+//! default: `alloc` adds `Vec`-backed conveniences, `heapless` adds bounded collections and
+//! `encode_to_heapless`, and `ber-time` enables the full BER time grammar. Nothing that
+//! encodes needs `alloc`.
 
 #![no_std]
 #![forbid(unsafe_code)]
